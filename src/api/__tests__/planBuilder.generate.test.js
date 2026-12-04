@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 /**
- * planBuilder.generate.test.js — `favoritesBySlot` + `generateWeekFromFavorites`
- * (checklist 1.17 / 1.4 / 1.25 helper) and the rolling-window fill in
+ * planBuilder.generate.test.js — `availableBySlot` + `generateWeekFromFavorites`
+ * (opt-out planner: candidates minus blocked) and the rolling-window fill in
  * `ensurePlanForWeek` that shares its day-picking rules.
  *
- * The recipe overlay is mocked so meal types are deterministic; the injected
- * `rng` is a seeded PRNG so every assertion is repeatable.
+ * Candidate recipes carry their meal types; the injected `rng` is a seeded
+ * PRNG so every assertion is repeatable.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { OVERLAY } = vi.hoisted(() => ({
-  OVERLAY: [
+const MEALS = new Map(
+  [
     { foodItemID: 1, mealType: 'breakfast' },
     { foodItemID: 2, mealType: 'breakfast', alsoFits: ['beverage'] },
     { foodItemID: 10, mealType: 'lunch', alsoFits: ['dinner'] },
@@ -22,13 +22,9 @@ const { OVERLAY } = vi.hoisted(() => ({
     { foodItemID: 30, mealType: 'snack' },
     { foodItemID: 31, mealType: 'dessert' },
     { foodItemID: 40, mealType: 'beverage' },
-  ],
-}));
+  ].map((row) => [row.foodItemID, row])
+);
 
-vi.mock('../recipeIngestion.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadRecipeOverlay: () => OVERLAY,
-}));
 vi.mock('../adapter.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getMealPlanSuggestions: vi.fn(),
@@ -37,7 +33,7 @@ vi.mock('../adapter.js', async (importOriginal) => ({
 
 import { getMealPlanSuggestions } from '../adapter.js';
 import {
-  favoritesBySlot,
+  availableBySlot,
   generateWeekFromFavorites,
   ensurePlanForWeek,
   saveCurrentPlan,
@@ -46,11 +42,15 @@ import {
 import { PLAN_SLOTS, PLAN_SLOT_KEYS, RECIPES_PER_MEAL } from '../config.js';
 import { getPlan, setPlan, reloadPlan } from '../../state/dailyPlan.js';
 import { storage } from '../storage.js';
+import { blockRecipe, unblockRecipe, getBlocked } from '../../state/blocked.js';
 import { nextSevenDays } from '../../screens/plan/planDates.js';
 
-const recipe = (id, name = `Recipe ${id}`, extra = {}) => ({
-  id, name, image: null, group: null, fineGroup: null, tier: 'Top', numericId: 1, kind: 'recipe', ...extra,
-});
+const recipe = (id, title = `Recipe ${id}`, extra = {}) => {
+  const { mealType = 'lunch', alsoFits = [] } = MEALS.get(id) ?? {};
+  return { id, title, photo: null, tier: 'Top', numericId: 1, mealType, alsoFits, ...extra };
+};
+/** One generation from candidate recipes, the way MealQueueScreen does it. */
+const generate = (recipes, opts) => generateWeekFromFavorites(PROFILE, availableBySlot(recipes), opts);
 
 /** mulberry32 — small seeded PRNG so "random" picks are repeatable. */
 function seeded(seed) {
@@ -69,6 +69,7 @@ const PROFILE = { conditions: [203, 244] };
 beforeEach(() => {
   storage.clear();
   reloadPlan();
+  getBlocked().slice().forEach((i) => unblockRecipe(i.id));
   getMealPlanSuggestions.mockReset();
 });
 afterEach(() => {
@@ -83,9 +84,9 @@ describe('3-per-meal constant', () => {
   });
 });
 
-describe('favoritesBySlot', () => {
-  it('uses the overlay mealType + alsoFits, and puts a recipe in every slot it fits', () => {
-    const b = favoritesBySlot([recipe(1), recipe(2), recipe(10), recipe(20), recipe(40)]);
+describe('availableBySlot', () => {
+  it('uses mealType + alsoFits, and puts a recipe in every slot it fits', () => {
+    const b = availableBySlot([recipe(1), recipe(2), recipe(10), recipe(20), recipe(40)]);
     expect(ids(b.breakfast)).toEqual([1, 2]);
     expect(ids(b.lunch)).toEqual([10]);
     expect(ids(b.dinner)).toEqual([10, 20]);
@@ -94,53 +95,25 @@ describe('favoritesBySlot', () => {
   });
 
   it('maps both snack and dessert to the snacks slot', () => {
-    expect(ids(favoritesBySlot([recipe(30), recipe(31)]).snacks)).toEqual([30, 31]);
+    expect(ids(availableBySlot([recipe(30), recipe(31)]).snacks)).toEqual([30, 31]);
   });
 
-  it('falls back to the title guess when the id is not in the overlay', () => {
-    const b = favoritesBySlot([recipe(900, 'Oatmeal with Berries'), recipe(901, 'Garden Salad'), recipe(902, 'Chicken Roast'), recipe(903, 'Apple Pie')]);
-    expect(ids(b.breakfast)).toEqual([900]);
-    expect(ids(b.lunch)).toEqual([901]);
-    expect(ids(b.dinner)).toEqual([902, 903]);
-    expect(ids(b.snacks)).toEqual([]);
+  it('maps a candidate to the card shape (name, image, kind)', () => {
+    const [item] = availableBySlot([recipe(1, 'Oats', { photo: 'o.jpg' })]).breakfast;
+    expect(item).toMatchObject({ id: 1, name: 'Oats', image: 'o.jpg', kind: 'recipe' });
   });
 
-  it("puts an R item in the meals Sunny assigned, not a title guess", () => {
-    const b = favoritesBySlot([recipe(778, 'Nachos')]);
-    expect(ids(b.lunch)).toEqual([778]);
-    expect(ids(b.dinner)).toEqual([778]);
-    expect(ids(b.snacks)).toEqual([778]);
-    expect(ids(b.breakfast)).toEqual([]);
+  it('returns all five slot keys even for no candidates', () => {
+    expect(Object.keys(availableBySlot(undefined))).toEqual(PLAN_SLOT_KEYS);
   });
 
-  it('excludes items the save gate blocks (low-ranked, unscored, non-recipe) and duplicate ids', () => {
-    const b = favoritesBySlot([
-      recipe(1),
-      recipe(1),
-      recipe(10, 'x', { numericId: 5, tier: 'poor' }),
-      recipe(11, 'x', { numericId: null, tier: null }),
-      recipe(12, 'x', { kind: 'food' }),
-    ]);
+  it('leaves out blocked recipes everywhere, and brings them back when unblocked', () => {
+    blockRecipe({ id: 2, name: 'Recipe 2' }, 'breakfast');
+    const b = availableBySlot([recipe(1), recipe(2)]);
     expect(ids(b.breakfast)).toEqual([1]);
-    expect(b.lunch).toEqual([]);
-    expect(b.dinner).toEqual([]);
-  });
-
-  it('puts a saved item only in the slots Sunny flagged it for, never Lunch or Dinner (Prompt B 3)', () => {
-    const b = favoritesBySlot([
-      recipe(502, 'Whole-wheat English muffins', { kind: 'food' }), // Snack-flagged
-      recipe(147, 'Salmon (smoked, Lox)', { kind: 'food' }), // Breakfast-flagged
-      recipe(41, 'Chicken breast (no skin)', { kind: 'food' }), // no flag: not saveable
-    ]);
-    expect(ids(b.snacks)).toEqual([502]);
-    expect(ids(b.breakfast)).toEqual([147]);
-    expect(b.lunch).toEqual([]);
-    expect(b.dinner).toEqual([]);
     expect(b.beverages).toEqual([]);
-  });
-
-  it('returns all five slot keys even for no favorites', () => {
-    expect(Object.keys(favoritesBySlot(undefined))).toEqual(PLAN_SLOT_KEYS);
+    unblockRecipe(2);
+    expect(ids(availableBySlot([recipe(1), recipe(2)]).beverages)).toEqual([2]);
   });
 });
 
@@ -153,7 +126,7 @@ describe('generateWeekFromFavorites', () => {
   ];
 
   it('builds the 7-day window with <=3 distinct picks per slot and no recipe in two slots of a day', async () => {
-    const result = await generateWeekFromFavorites(PROFILE, FAVORITES, { rng: seeded(7) });
+    const result = await generate(FAVORITES, { rng: seeded(7) });
 
     expect(result.ok).toBe(true);
     const days = Object.entries(result.plan.days);
@@ -171,7 +144,7 @@ describe('generateWeekFromFavorites', () => {
   });
 
   it('persists the plan, stores the buckets as picksBySlot, and stamps the conditions', async () => {
-    const { plan } = await generateWeekFromFavorites(PROFILE, FAVORITES, { rng: seeded(1) });
+    const { plan } = await generate(FAVORITES, { rng: seeded(1) });
 
     expect(plan.version).toBe(2);
     expect(plan.conditionsKey).toBe('203,244');
@@ -183,13 +156,13 @@ describe('generateWeekFromFavorites', () => {
   });
 
   it('is deterministic for a seed and varies with it', async () => {
-    const run = async (seed) => (await generateWeekFromFavorites(PROFILE, FAVORITES, { rng: seeded(seed) })).plan.days;
+    const run = async (seed) => (await generate(FAVORITES, { rng: seeded(seed) })).plan.days;
     expect(await run(5)).toEqual(await run(5));
     expect(await run(5)).not.toEqual(await run(6));
   });
 
   it('gives a short bucket a short slot, never padding from another slot', async () => {
-    const { plan } = await generateWeekFromFavorites(PROFILE, [recipe(1), recipe(30), recipe(31)], { rng: seeded(2) });
+    const { plan } = await generate([recipe(1), recipe(30), recipe(31)], { rng: seeded(2) });
     for (const day of Object.values(plan.days)) {
       expect(ids(day.slots.breakfast)).toEqual([1]);
       expect(ids(day.slots.snacks).sort()).toEqual([30, 31]);
@@ -197,7 +170,7 @@ describe('generateWeekFromFavorites', () => {
   });
 
   it('leaves a slot with an empty bucket empty on every day', async () => {
-    const { plan } = await generateWeekFromFavorites(PROFILE, [recipe(1), recipe(40)], { rng: seeded(3) });
+    const { plan } = await generate([recipe(1), recipe(40)], { rng: seeded(3) });
     for (const day of Object.values(plan.days)) {
       expect(day.slots.lunch).toEqual([]);
       expect(day.slots.dinner).toEqual([]);
@@ -207,13 +180,13 @@ describe('generateWeekFromFavorites', () => {
 
   it('draws each day independently: more than 3 favorites per meal gives different days (6.2)', async () => {
     const favorites = [10, 11, 12, 13, 14].map((id) => recipe(id));
-    const { plan } = await generateWeekFromFavorites(PROFILE, favorites, { rng: seeded(5) });
+    const { plan } = await generate(favorites, { rng: seeded(5) });
     const lunches = Object.values(plan.days).map((day) => day.slots.lunch.map((i) => i.id).sort().join());
     expect(new Set(lunches).size).toBeGreaterThan(1);
   });
 
   it('allows repeats across days (a 3-recipe bucket shows all 3 on every day)', async () => {
-    const { plan } = await generateWeekFromFavorites(PROFILE, [recipe(10), recipe(11), recipe(12)], { rng: seeded(4) });
+    const { plan } = await generate([recipe(10), recipe(11), recipe(12)], { rng: seeded(4) });
     // 10-12 fit lunch AND dinner; lunch is processed first (tie), so it keeps all three.
     for (const day of Object.values(plan.days)) {
       expect(ids(day.slots.lunch).sort()).toEqual([10, 11, 12]);
@@ -221,26 +194,27 @@ describe('generateWeekFromFavorites', () => {
   });
 
   it('does not let a two-slot recipe starve the scarcer slot (breakfast+beverage recipe still fills beverages)', async () => {
-    const { plan } = await generateWeekFromFavorites(PROFILE, [recipe(1), recipe(2)], { rng: seeded(8) });
+    const { plan } = await generate([recipe(1), recipe(2)], { rng: seeded(8) });
     for (const day of Object.values(plan.days)) {
       expect(ids(day.slots.beverages)).toEqual([2]);
       expect(ids(day.slots.breakfast)).toEqual([1]);
     }
   });
 
-  it('leaves out blocked favorites', async () => {
-    const blocked = recipe(10, 'x', { numericId: 6, tier: 'poor' });
-    const { plan } = await generateWeekFromFavorites(PROFILE, [blocked, recipe(11)], { rng: seeded(9) });
+  it('never plans a blocked recipe (and the picks pool omits it)', async () => {
+    blockRecipe({ id: 10, name: 'Recipe 10' }, 'lunch');
+    const { plan } = await generate([recipe(10), recipe(11)], { rng: seeded(9) });
     const everyId = Object.values(plan.days).flatMap((d) => Object.values(d.slots).flatMap(ids));
     expect(everyId).not.toContain(10);
     expect(everyId).toContain(11);
+    expect(ids(plan.picksBySlot.lunch)).toEqual([11]);
   });
 
-  it('refuses with no-favorites and leaves the live plan alone when nothing is usable', async () => {
+  it('refuses with no-favorites and leaves the live plan alone when nothing is available', async () => {
     const before = { version: 2, conditionsKey: '203,244', conditionNames: [], days: {} };
     setPlan(before);
 
-    const result = await generateWeekFromFavorites(PROFILE, [recipe(10, 'x', { numericId: 7, tier: 'poor' })]);
+    const result = await generate([]);
 
     expect(result).toEqual({ ok: false, reason: 'no-favorites' });
     expect(getPlan()).toBe(before);
@@ -251,13 +225,13 @@ describe('generateWeekFromFavorites', () => {
     saveCurrentPlan('Old');
     expect(getActiveSavedPlan()).not.toBeNull();
 
-    await generateWeekFromFavorites(PROFILE, FAVORITES, { rng: seeded(1) });
+    await generate(FAVORITES, { rng: seeded(1) });
 
     expect(getActiveSavedPlan()).toBeNull();
   });
 
   it('never calls the suggestion pools', async () => {
-    await generateWeekFromFavorites(PROFILE, FAVORITES, { rng: seeded(1) });
+    await generate(FAVORITES, { rng: seeded(1) });
     expect(getMealPlanSuggestions).not.toHaveBeenCalled();
   });
 });
@@ -265,7 +239,7 @@ describe('generateWeekFromFavorites', () => {
 describe('ensurePlanForWeek: trailing-day fill follows the same rules', () => {
   it('fills a missing day from picksBySlot with <=3 distinct picks, no cross-slot duplicate, and drops rolled-out days', async () => {
     const FAVORITES = [recipe(10), recipe(11), recipe(12), recipe(13), recipe(14), recipe(20), recipe(1), recipe(2), recipe(40)];
-    const { plan: generated } = await generateWeekFromFavorites(PROFILE, FAVORITES, { rng: seeded(11) });
+    const { plan: generated } = await generate(FAVORITES, { rng: seeded(11) });
 
     const keys = nextSevenDays().map((d) => d.key);
     const lastKey = keys[6];

@@ -33,6 +33,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase.js';
 import { storage } from './storage.js';
 import { reloadLibrary } from '../state/library.js';
+import { reloadBlocked } from '../state/blocked.js';
 import { reloadPlan } from '../state/dailyPlan.js';
 import { purgeDerivedDataForConditionsChange, purgeMealPlanForProfileChange } from './planBuilder.js';
 import { markFavoritesPrunePending } from './favoritesPrune.js';
@@ -109,6 +110,7 @@ async function pushNow(user) {
 
   const localProfile = storage.get('profile', null);
   const library = storage.get('library', []);
+  const blocked = storage.get('blockedRecipes', []);
   const dailyPlan = storage.get('dailyPlan', null);
   const { conditions, preferences } = splitProfile(localProfile);
 
@@ -117,6 +119,7 @@ async function pushNow(user) {
     conditions,
     preferences,
     library: Array.isArray(library) ? library : [],
+    blocked: Array.isArray(blocked) ? blocked : [],
     daily_plan: dailyPlan ?? null,
     updated_at: new Date().toISOString(),
   };
@@ -178,7 +181,7 @@ export async function pullProfile(user) {
   try {
     const { data, error } = await supabase
       .from('profiles')
-      .select('conditions, preferences, library, daily_plan, updated_at')
+      .select('conditions, preferences, library, blocked, daily_plan, updated_at')
       .eq('id', user.id)
       .maybeSingle();
     if (error) throw error;
@@ -209,6 +212,7 @@ export async function pullProfile(user) {
         storage.set('profile', joinProfile(row));
       }
       if (row.library) storage.set('library', row.library);
+      if (row.blocked) storage.set('blockedRecipes', row.blocked);
       if (row.daily_plan !== undefined) {
         // Gap 2 (storage-map.md §6): never hydrate a `daily_plan` that
         // disagrees with the SAME row's own `conditions` — that's known-stale
@@ -245,6 +249,7 @@ export async function pullProfile(user) {
 function notifyStoresReloaded() {
   try {
     reloadLibrary();
+    reloadBlocked();
   } catch {
     /* state store failed to reload — non-fatal */
   }
@@ -347,7 +352,7 @@ export function initProfileSync() {
   // Hook local writes → debounced push while signed in. storage.onWrite fires
   // for every key (profile, library, dailyPlan, recentSearches, ...); only
   // the three synced keys should trigger a push.
-  const SYNCED_KEYS = new Set(['profile', 'library', 'dailyPlan']);
+  const SYNCED_KEYS = new Set(['profile', 'library', 'blockedRecipes', 'dailyPlan']);
   _storageUnsubscribe = storage.onWrite((key) => {
     if (_hydrating || !_currentUser || !SYNCED_KEYS.has(key)) return;
     schedulePush();

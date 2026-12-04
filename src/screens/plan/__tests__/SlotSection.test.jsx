@@ -12,7 +12,6 @@ vi.mock('framer-motion', () => ({
   motion: { div: ({ children, ...rest }) => <div {...rest}>{children}</div> },
   AnimatePresence: ({ children }) => <>{children}</>,
 }));
-vi.mock('../../../components/shared/SaveButton.jsx', () => ({ default: () => null }));
 
 import SlotSection from '../SlotSection.jsx';
 
@@ -32,7 +31,6 @@ async function mount(props) {
         onAdd={vi.fn()}
         onOpenSuggestions={vi.fn()}
         ghost={false}
-        onSaveBlocked={vi.fn()}
         {...props}
       />
     );
@@ -67,7 +65,7 @@ describe('SlotSection', () => {
   it('shows the + tile after the cards and calls onAdd with the slot key', async () => {
     const onAdd = vi.fn();
     await mount({ onAdd });
-    const tile = container.querySelector('[aria-label="Add from favorites to Breakfast"]');
+    const tile = container.querySelector('[aria-label="Add a recipe to Breakfast"]');
     expect(tile).toBeTruthy();
     await act(async () => { tile.click(); });
     expect(onAdd).toHaveBeenCalledWith('breakfast');
@@ -76,7 +74,7 @@ describe('SlotSection', () => {
   it('shows the + tile as the only thing in an empty meal', async () => {
     await mount({ items: [] });
     expect(container.querySelectorAll('[aria-label^="Remove"]')).toHaveLength(0);
-    expect(container.querySelector('[aria-label="Add from favorites to Breakfast"]')).toBeTruthy();
+    expect(container.querySelector('[aria-label="Add a recipe to Breakfast"]')).toBeTruthy();
   });
 
   it('has no shuffle, pin or suggestions control (SHOW_SUGGESTIONS is off)', async () => {
@@ -87,6 +85,6 @@ describe('SlotSection', () => {
 
   it('disables the + tile in ghost mode', async () => {
     await mount({ ghost: true });
-    expect(container.querySelector('[aria-label="Add from favorites to Breakfast"]').disabled).toBe(true);
+    expect(container.querySelector('[aria-label="Add a recipe to Breakfast"]').disabled).toBe(true);
   });
 });

@@ -4,17 +4,17 @@ import { formatCalories } from '../../api/calorieNeeds.js';
 import { COPY, SHEET_Z } from './plannerCopy.js';
 
 /**
- * CalorieGapSheet - shown ONCE, right after "Randomize from my favorites"
+ * CalorieGapSheet - shown ONCE, right after "Randomize my meal plan"
  * builds a week whose today lands well under the calorie target (only when
  * every item today has a sourced calorie number). It only makes
- * the shortfall visible and offers two ways on: accept it, or add more
- * favorites. Dismissing it is the same as continuing. Never a running tally.
+ * the shortfall visible and offers two ways on: accept it, or review My
+ * Preferences. Dismissing it is the same as continuing. Never a running tally.
  *
  * @param {Object} props
  * @param {number} props.need - calorie target (profile target, else the default)
  * @param {number} props.total - today's planned total
  * @param {() => void} props.onClose - dismiss (same as Continue)
- * @param {() => void} props.onAddMore - called as the user follows the link to My Favorites
+ * @param {() => void} props.onAddMore - called as the user follows the link to My Preferences
  */
 export default function CalorieGapSheet({ need, total, onClose, onAddMore }) {
   const shortfall = Math.max(0, Math.round(need - total));
@@ -41,15 +41,13 @@ export default function CalorieGapSheet({ need, total, onClose, onAddMore }) {
         <Link
           to="/app/favorites"
           onClick={onAddMore}
-          className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-pill border border-sand-200 bg-white py-3
-            font-sans text-sm font-semibold text-blue-950 transition duration-fast hover:bg-paper-200 active:scale-[0.99]"
+          className="btn btn-secondary flex-1 active:scale-[0.99]"
         >
           {COPY.gapAddMore}
         </Link>
         <button
           onClick={onClose}
-          className="min-h-[44px] flex-1 rounded-pill bg-blue-950 py-3 font-sans text-sm font-semibold text-white
-            transition duration-fast hover:bg-blue-900 active:scale-[0.99]"
+          className="btn btn-primary flex-1 active:scale-[0.99]"
         >
           {COPY.gapContinue}
         </button>

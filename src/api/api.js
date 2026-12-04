@@ -18,6 +18,7 @@ import {
   getCategoryDetail,
   getRecipes,
   getCategoryRecipes,
+  getFavoriteCandidates,
   getMealPlanSuggestions,
   getSlotSubstitutes,
   getIngredientAlternatives,
@@ -52,6 +53,7 @@ export {
   getCategoryDetail,
   getRecipes,
   getCategoryRecipes,
+  getFavoriteCandidates,
   getMealPlanSuggestions,
   getSlotSubstitutes,
   getIngredientAlternatives,
@@ -71,7 +73,7 @@ export {
   getFoodIdByName,
 };
 export { buildRecipeDetail } from './recipeDetail.js';
-export { ensurePlanForWeek, inferSlotKey, generateWeekFromFavorites, favoritesBySlot, toPlanItem, getSavedPlans, saveCurrentPlan, updateSavedPlan, loadSavedPlan, deleteSavedPlan, restoreSavedPlan, getSavedDays, saveDay, deleteSavedDay, restoreSavedDay, loadSavedDay, getCandidatesForSlot, planFingerprint, getActiveSavedPlan, clearActiveSavedPlan, restoreActiveSavedPlan } from './planBuilder.js';
+export { ensurePlanForWeek, inferSlotKey, generateWeekFromFavorites, availableBySlot, toPlanItem, getSavedPlans, saveCurrentPlan, updateSavedPlan, loadSavedPlan, deleteSavedPlan, restoreSavedPlan, getSavedDays, saveDay, deleteSavedDay, restoreSavedDay, loadSavedDay, getCandidatesForSlot, planFingerprint, getActiveSavedPlan, clearActiveSavedPlan, restoreActiveSavedPlan } from './planBuilder.js';
 export { markFavoritesPrunePending, isFavoritesPrunePending, findRecipesToPrune, applyFavoritesPrune } from './favoritesPrune.js';
 
 // ── Unified search (foods + recipes) ─────────────────────────────────────────

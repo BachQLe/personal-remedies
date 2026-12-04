@@ -4,7 +4,8 @@
  * days / saved weeks.
  *
  * A plan comes from exactly one place: `generateWeekFromFavorites` (random
- * picks from the user's favorites, "My Favorites"), or a saved week loaded
+ * picks from the candidate recipes minus the ones the user blocked on
+ * "My Preferences"), or a saved week loaded
  * back by `loadSavedPlan`. Nothing here fills a plan from the Nutridigm
  * suggestion pools; `getCandidatesForSlot` (read-only, for the suggestions
  * sheet) is the only remaining pool consumer.
@@ -16,7 +17,7 @@
  * there; `favoritesPrune.js` removes only newly low-ranked recipes from them.
  */
 
-import { getMealPlanSuggestions, getConditionNames, guessMealType, itemSlotKeys } from './adapter.js';
+import { getMealPlanSuggestions, getConditionNames } from './adapter.js';
 import {
   PLAN_SLOTS,
   PLAN_SLOT_KEYS,
@@ -30,9 +31,7 @@ import { getPlan, setPlan } from '../state/dailyPlan.js';
 import { nextSevenDays } from '../screens/plan/planDates.js';
 import { clearSchedule, getSchedule } from '../state/schedule.js';
 import { storage } from './storage.js';
-import { loadRecipeOverlay } from './recipeIngestion.js';
-import { getRecipeFlaggedItems } from './localTables.js';
-import { getSaveBlockReason } from '../utils/saveGate.js';
+import { isBlocked } from '../state/blocked.js';
 import { isFavoritesPrunePending } from './favoritesPrune.js';
 
 /**
@@ -180,36 +179,22 @@ export function toPlanItem(candidate) {
 }
 
 /**
- * Bucket favorites by the plan slots they fit, keeping only saveable ones
- * (`getSaveBlockReason(item) === null`) and each id at most once per slot. A
- * recipe lands in EVERY slot it fits: the content overlay's `mealType` +
- * `alsoFits` when its id resolves there, else an R item's `mealTypes`, else
- * `guessMealType(name)`. Snack and
- * dessert both fit `snacks`; beverage fits `beverages` (`PLAN_SLOTS`'
- * `recipeMealType`). A plain item lands only in the slots Sunny flagged it for
- * (`itemSlotKeys`: Breakfast, Snacks & Desserts, Beverages), never Lunch or
- * Dinner. Pure; also what the favorites-count nudge counts.
- * @param {Array<Object>} favorites - library items (`recipeToSaveItem` shape)
- * @returns {Object<string, Array<Object>>} slotKey → favorites (all 5 keys)
+ * Bucket candidate recipes (`getFavoriteCandidates`) by the plan slots they fit,
+ * minus anything the user blocked. A recipe lands in EVERY slot its `mealType` +
+ * `alsoFits` match (`PLAN_SLOTS`' `recipeMealType`); items get the card shape
+ * (`name`/`image`/`kind: 'recipe'`). Pure apart from reading the blocked store.
+ * @param {Array<Object>} recipes - Recipes from `getFavoriteCandidates`
+ * @returns {Object<string, Array<Object>>} slotKey → items (all 5 keys)
  */
-export function favoritesBySlot(favorites) {
-  const overlay = new Map(loadRecipeOverlay().map((row) => [String(row.foodItemID), row]));
-  const flagged = new Map(getRecipeFlaggedItems().map((item) => [String(item.foodItemID), item.mealTypes]));
+export function availableBySlot(recipes) {
   const buckets = Object.fromEntries(PLAN_SLOT_KEYS.map((key) => [key, []]));
-  for (const item of favorites || []) {
-    if (getSaveBlockReason(item) !== null) continue;
-    const row = overlay.get(String(item.id));
-    const mealTypes = row
-      ? [row.mealType, ...(row.alsoFits ?? [])]
-      : flagged.get(String(item.id)) ?? [guessMealType(item.name)];
-    const itemSlots = item.kind === 'recipe' ? null : itemSlotKeys(item.id);
+  for (const recipe of recipes || []) {
+    if (isBlocked(recipe.id)) continue;
+    const types = [recipe.mealType, ...(recipe.alsoFits ?? [])];
     for (const slot of PLAN_SLOTS) {
-      const bucket = buckets[slot.key];
-      if (bucket.some((i) => i.id === item.id)) continue;
-      const fits = itemSlots
-        ? itemSlots.includes(slot.key)
-        : [slot.recipeMealType].flat().some((type) => mealTypes.includes(type));
-      if (fits) bucket.push(item);
+      if ([slot.recipeMealType].flat().some((type) => types.includes(type))) {
+        buckets[slot.key].push({ ...recipe, name: recipe.title, image: recipe.photo, kind: 'recipe' });
+      }
     }
   }
   return buckets;
@@ -248,25 +233,23 @@ function pickDay(picksBySlot, rng) {
 
 /**
  * Build a brand-new 7-day plan (the rolling `nextSevenDays()` window) by
- * randomizing from the user's favorites — the ONE generation path. Each
- * day/slot gets up to `RECIPES_PER_MEAL` distinct favorites that fit that
- * slot (`favoritesBySlot`); repeats across days are allowed; a short or empty
- * bucket gives a short or empty slot. The buckets are stored as the plan's
- * `picksBySlot` so `ensurePlanForWeek` keeps filling the trailing day as the
- * window rolls. Replaces the live plan and clears the active-saved-plan
- * pointer (a new week is not an edit of whatever was loaded before).
+ * randomizing from the available candidates — the ONE generation path. Each
+ * day/slot gets up to `RECIPES_PER_MEAL` distinct recipes that fit that slot;
+ * repeats across days are allowed; a short or empty bucket gives a short or
+ * empty slot. The buckets are stored as the plan's `picksBySlot` so
+ * `ensurePlanForWeek` keeps filling the trailing day as the window rolls.
+ * Replaces the live plan and clears the active-saved-plan pointer (a new week
+ * is not an edit of whatever was loaded before).
  *
- * Refuses (touching nothing) with `reason`:
- * - 'prune-pending' — a profile change is waiting on `applyFavoritesPrune`
- * - 'no-favorites'  — no saveable favorite fits any slot
+ * Refuses (touching nothing) with `reason: 'no-favorites'` when no candidate
+ * fits any slot. No prune-pending refusal: the pool is fetched for the current
+ * profile, so it can't hold a recipe that is now low-ranked.
  * @param {import('./types.js').Profile} profile
- * @param {Array<Object>} favorites - library items (`getLibrary()`)
+ * @param {Object<string, Array<Object>>} buckets - `availableBySlot(candidates)`
  * @param {{ rng?: () => number }} [opts] - injectable for deterministic tests
- * @returns {Promise<{ ok: true, plan: import('../state/dailyPlan.js').WeeklyPlan } | { ok: false, reason: 'prune-pending'|'no-favorites' }>}
+ * @returns {Promise<{ ok: true, plan: import('../state/dailyPlan.js').WeeklyPlan } | { ok: false, reason: 'no-favorites' }>}
  */
-export async function generateWeekFromFavorites(profile, favorites, { rng = Math.random } = {}) {
-  if (isFavoritesPrunePending()) return { ok: false, reason: 'prune-pending' };
-  const buckets = favoritesBySlot(favorites);
+export async function generateWeekFromFavorites(profile, buckets, { rng = Math.random } = {}) {
   if (PLAN_SLOT_KEYS.every((key) => buckets[key].length === 0)) return { ok: false, reason: 'no-favorites' };
 
   const conditions = profile?.conditions || [];
@@ -385,7 +368,7 @@ export function purgeMealPlanForProfileChange() {
 // ── Saved plans (Task 8) ─────────────────────────────────────────────────────
 //
 // A user-named snapshot of the CURRENTLY ACTIVE WeeklyPlan, separate from
-// saving an individual recipe (SaveButton/library.js). Persisted via
+// saving an individual recipe. Persisted via
 // storage.js's namespaced persistence wrapper (never a second storage
 // mechanism) under its own key, as an array capped at MAX_SAVED_PLANS
 // (config.js). Capping policy: BLOCK a new save at the cap with a clear

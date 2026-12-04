@@ -1,10 +1,11 @@
 /**
- * MealQueueScreen - "Your week": the plan's day view. Pick favorites once
- * (My Favorites), then New meal plan builds a week from them in one tap. The
- * week card holds the day strip plus New meal plan, Save week and Load week.
- * Each day lists its meals with + (add a favorite) and X (remove); Save day /
- * Load day sit next to the day's calories at the top of the day. My Favorites /
- * My Meal Plan tabs on top. No calendars, no shuffling, no regenerating.
+ * MealQueueScreen - "Your week": the plan's day view. Every candidate recipe is
+ * available unless the user X-ed it out on My Preferences; New meal plan builds
+ * a week from the rest in one tap. The week card holds the day strip plus New
+ * meal plan, Save week and Load week. Each day lists its meals with + (add a
+ * recipe) and X (remove); Save day / Load day sit next to the day's calories
+ * at the top of the day. My Preferences / My Meal Plan tabs on top.
+ * No calendars, no shuffling, no regenerating.
  */
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -22,7 +23,6 @@ import { useOnline, planLoadState } from './usePlanLoadState.js';
 import SlotSection from './SlotSection.jsx';
 import DayStrip from './DayStrip.jsx';
 import PlanTabs from './PlanTabs.jsx';
-import FavoritesNudge from './FavoritesNudge.jsx';
 import HowToUseSheet from './HowToUseSheet.jsx';
 import SuggestionsSheet from './SuggestionsSheet.jsx';
 import CalorieGapSheet from './CalorieGapSheet.jsx';
@@ -36,7 +36,8 @@ import {
   getProfile,
   ensurePlanForWeek,
   generateWeekFromFavorites,
-  favoritesBySlot,
+  availableBySlot,
+  getFavoriteCandidates,
   toPlanItem,
   saveCurrentPlan,
   updateSavedPlan,
@@ -52,7 +53,7 @@ import { formatWeekPlanText, buildPrintModel } from '../../api/planExport.js';
 import { printPage, share } from '../../api/browser.js';
 import { PLAN_SLOTS, MAX_SAVED_PLANS, MAX_SAVED_DAYS } from '../../api/config.js';
 import { getPlan, setPlan, subscribePlan, addToSlot, removeFromSlot, insertIntoSlot } from '../../state/dailyPlan.js';
-import { getLibrary, subscribeLibrary } from '../../state/library.js';
+import { getBlocked, subscribeBlocked } from '../../state/blocked.js';
 import { GHOST_PLAN } from '../../api/ghostData.js';
 
 const calmSpring = { type: 'spring', stiffness: 120, damping: 22, mass: 1 };
@@ -95,7 +96,9 @@ function CalorieLine({ slots }) {
 export default function MealQueueScreen() {
   const { show } = useSnackbar();
   const [plan, setPlanState] = useState(getPlan);
-  const [library, setLibrary] = useState(getLibrary);
+  // Candidate recipes for the profile (null until loaded); `blocked` only re-renders on X/Unblock.
+  const [candidates, setCandidates] = useState(null);
+  const [, setBlocked] = useState(getBlocked);
   const { days: savedDays, weeks: savedWeeks, active: activeSavedPlan } = useSavedLists();
   const [building, setBuilding] = useState(() => getPlan() == null);
   const [loadError, setLoadError] = useState(null);
@@ -129,8 +132,8 @@ export default function MealQueueScreen() {
 
   useEffect(() => {
     const unsubP = subscribePlan(setPlanState);
-    const unsubL = subscribeLibrary(setLibrary);
-    return () => { unsubP(); unsubL(); };
+    const unsubB = subscribeBlocked(setBlocked);
+    return () => { unsubP(); unsubB(); };
   }, []);
 
   // Load the profile (real conditions only) and keep this week's window full.
@@ -143,6 +146,9 @@ export default function MealQueueScreen() {
         const fullProfile = { ...(p ?? {}), conditions: p?.conditions ?? [] };
         if (cancelled) return;
         setProfile(fullProfile);
+        getFavoriteCandidates(fullProfile)
+          .then(({ recipes }) => { if (!cancelled) setCandidates(recipes); })
+          .catch((err) => console.error('MealQueueScreen: failed to load candidates', err));
         await ensurePlanForWeek(fullProfile);
       } catch (err) {
         console.error('MealQueueScreen: failed to load plan', err);
@@ -188,7 +194,6 @@ export default function MealQueueScreen() {
 
   // No plan once the profile has loaded: first-run empty state.
   const firstRunEmpty = !building && !plan;
-  const noFavorites = library.length === 0;
 
   // Print view model from the REAL plan only, never ghost data.
   const printModel = plan ? buildPrintModel(plan, { conditionNames }) : null;
@@ -202,7 +207,7 @@ export default function MealQueueScreen() {
     showSnackbar(COPY.removed, true, () => insertIntoSlot(dateKey, slotKey, item, idx));
   }, [showSnackbar, activeDay]);
 
-  // The + tile: add one of the user's favorites to the open meal.
+  // The + tile: add one of the available recipes to the open meal.
   const handleAddFavorite = useCallback((item) => {
     const dateKey = activeDay;
     const slotKey = addSlotKey;
@@ -302,7 +307,7 @@ export default function MealQueueScreen() {
     );
   }, [plan, activeSavedPlan, dirty, profile, showSnackbar]);
 
-  // ── New meal plan: randomize from favorites ────────────────────────────────
+  // ── New meal plan: randomize from the available recipes ────────────────────
 
   // Builds a week, lands on today, and runs the calorie-gap check exactly once.
   const handleRandomize = useCallback(async () => {
@@ -311,10 +316,11 @@ export default function MealQueueScreen() {
     const previousActive = activeSavedPlan;
     setGenerating(true);
     try {
-      const result = await generateWeekFromFavorites(profile, library);
+      const { recipes } = await getFavoriteCandidates(profile);
+      const result = await generateWeekFromFavorites(profile, availableBySlot(recipes));
       setNewPlanOpen(false); // sheets sit above the toast, so close first
       if (!result.ok) {
-        showSnackbar(result.reason === 'prune-pending' ? COPY.prunePending : COPY.noFavorites);
+        showSnackbar(COPY.noFavorites);
         return;
       }
       setSelectedDay(todayKey());
@@ -331,13 +337,13 @@ export default function MealQueueScreen() {
       if (counted && !uncounted && total < need * CALORIE_GAP_RATIO) setGap({ need, total, announce });
       else announce();
     } catch (err) {
-      console.error('MealQueueScreen: randomize from favorites failed', err);
+      console.error('MealQueueScreen: randomize failed', err);
       setNewPlanOpen(false);
       showSnackbar(COPY.couldNotBuild);
     } finally {
       setGenerating(false);
     }
-  }, [generating, plan, activeSavedPlan, profile, library, showSnackbar]);
+  }, [generating, plan, activeSavedPlan, profile, showSnackbar]);
 
   // ── Saved day ──────────────────────────────────────────────────────────────
 
@@ -375,9 +381,10 @@ export default function MealQueueScreen() {
     // method === 'share': the native sheet is its own confirmation.
   }, [plan, conditionNames, showSnackbar]);
 
-  // The + tile's sheet: this meal's favorites minus what the day already has.
+  // The + tile's sheet: this meal's available recipes minus what the day already has.
   const addSlot = PLAN_SLOTS.find((s) => s.key === addSlotKey) ?? null;
-  const addPool = addSlot ? favoritesBySlot(library)[addSlot.key] : [];
+  const pool = candidates ? availableBySlot(candidates) : null;
+  const addPool = addSlot && pool ? pool[addSlot.key] : [];
   const idsInDay = new Set(Object.values(daySlots).flat().map((i) => i.id));
 
   return (
@@ -387,7 +394,6 @@ export default function MealQueueScreen() {
           `.plan-print-view` (bottom of this file) renders on paper. */}
       <PageHeader
         title={COPY.planTitle}
-        description={plan ? COPY.stepDay : COPY.stepGenerate}
         className="bg-forest-300 rm-print-hide"
         right={
           <div className="flex items-center gap-1 shrink-0 -mr-1">
@@ -415,7 +421,7 @@ export default function MealQueueScreen() {
 
       {/* White paper panel: full-bleed, rounded top corners; its pb-28 clears
           the floating TabBar and paints paper behind it. */}
-      <div className="flex-1 bg-paper-100 rounded-t-2xl px-5 pt-5 pb-28 shadow-[0_-2px_16px_rgba(45,36,24,0.05)] flex flex-col gap-8 mt-4 rm-print-hide">
+      <div className="paper-panel flex flex-col gap-8 mt-4 rm-print-hide">
         <PlanTabs value="/app/plan" />
 
         {!firstRunEmpty && (
@@ -425,8 +431,7 @@ export default function MealQueueScreen() {
               <button
                 type="button"
                 onClick={() => setNewPlanOpen(true)}
-                className="inline-flex min-h-[56px] w-full items-center justify-center gap-2 rounded-pill bg-blue-950 px-4
-                  font-sans text-sm font-semibold text-white transition duration-fast hover:bg-blue-900 active:scale-[0.99]"
+                className="btn btn-primary w-full active:scale-[0.99]"
               >
                 <CalendarPlus size={16} aria-hidden="true" />
                 {COPY.newPlan}
@@ -436,8 +441,7 @@ export default function MealQueueScreen() {
                   type="button"
                   onClick={() => setSaveWeekOpen(true)}
                   disabled={showGhost}
-                  className={`inline-flex min-h-[44px] flex-[1_1_9rem] items-center justify-center gap-2 rounded-pill bg-paper-100 px-4 font-sans text-sm
-                    font-semibold text-blue-950 transition duration-fast active:scale-95
+                  className={`btn btn-secondary btn-sm bg-paper-100 border-transparent flex-[1_1_9rem] active:scale-95
                     ${showGhost ? 'pointer-events-none opacity-40' : 'hover:bg-sand-100'}`}
                 >
                   <Bookmark size={16} aria-hidden="true" />
@@ -447,8 +451,7 @@ export default function MealQueueScreen() {
                   type="button"
                   onClick={() => setLoadWeekOpen(true)}
                   disabled={showGhost}
-                  className={`inline-flex min-h-[44px] flex-[1_1_9rem] items-center justify-center gap-2 rounded-pill bg-paper-100 px-4 font-sans text-sm
-                    font-semibold text-blue-950 transition duration-fast active:scale-95
+                  className={`btn btn-secondary btn-sm bg-paper-100 border-transparent flex-[1_1_9rem] active:scale-95
                     ${showGhost ? 'pointer-events-none opacity-40' : 'hover:bg-sand-100'}`}
                 >
                   <FolderOpen size={16} aria-hidden="true" />
@@ -472,41 +475,18 @@ export default function MealQueueScreen() {
           <EmptyState
             icon="calendar"
             title={COPY.firstRunTitle}
-            body={COPY.firstRunBody}
             size="lg"
             iconBgClassName="bg-blue-50"
             iconClassName="text-blue-950"
             action={
               <div className="flex flex-col items-center gap-1">
-                {noFavorites ? (
-                  <>
-                    <Link
-                      to="/app/favorites"
-                      className="inline-flex min-h-[48px] items-center gap-2 rounded-pill bg-blue-950 px-7 py-3.5 font-sans text-base
-                    font-semibold text-white transition duration-fast hover:bg-blue-900 active:scale-[0.99]"
-                    >
-                      <Bookmark size={19} aria-hidden="true" />
-                      {COPY.pickFavoritesCta}
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => setNewPlanOpen(true)}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 font-sans text-sm font-semibold text-blue-950/70
-                    transition-colors duration-fast hover:text-blue-950"
-                    >
-                      {COPY.firstRunCta}
-                      <ArrowRight size={14} aria-hidden="true" />
-                    </button>
-                  </>
-                ) : (
                   <>
                     <button
                       type="button"
                       onClick={() => setNewPlanOpen(true)}
-                      className="inline-flex min-h-[48px] items-center gap-2 rounded-pill bg-blue-950 px-7 py-3.5 font-sans text-base
-                    font-semibold text-white transition duration-fast hover:bg-blue-900 active:scale-[0.99]"
+                      className="btn btn-primary min-h-[64px] gap-2.5 px-10 py-4 text-lg active:scale-[0.99]"
                     >
-                      <CalendarPlus size={19} aria-hidden="true" />
+                      <CalendarPlus size={22} aria-hidden="true" />
                       {COPY.firstRunCta}
                     </button>
                     <Link
@@ -518,14 +498,11 @@ export default function MealQueueScreen() {
                       <ArrowRight size={14} aria-hidden="true" />
                     </Link>
                   </>
-                )}
               </div>
             }
           />
         ) : (
           <div className="flex flex-col gap-4">
-            {!showGhost && <FavoritesNudge bySlot={favoritesBySlot(library)} />}
-
             {/* Unsaved-changes banner: shown once the live week has drifted from the saved week it came from. */}
             {dirty && (
               <div className="flex items-center justify-between gap-3 rounded-xl bg-white px-4 py-3">
@@ -535,8 +512,7 @@ export default function MealQueueScreen() {
                 <div className="flex shrink-0 items-center gap-1">
                   <button
                     onClick={handleUpdateWeek}
-                    className="min-h-[44px] rounded-pill bg-blue-950 px-4 font-sans text-xs font-semibold text-white
-                      transition duration-fast hover:bg-blue-900 active:scale-[0.99]"
+                    className="btn btn-primary btn-sm active:scale-[0.99]"
                   >
                     {COPY.save}
                   </button>
@@ -558,7 +534,7 @@ export default function MealQueueScreen() {
                   type="button"
                   onClick={() => setSaveDayOpen(true)}
                   disabled={showGhost}
-                  className={`tap-target inline-flex min-h-[36px] items-center gap-1.5 rounded-pill bg-paper-100 px-3 font-sans text-xs
+                  className={`tap-target inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-paper-100 px-4 font-sans text-xs
                     font-semibold text-blue-950 transition duration-fast active:scale-95
                     ${showGhost ? 'pointer-events-none opacity-40' : 'hover:bg-sand-100'}`}
                 >
@@ -569,7 +545,7 @@ export default function MealQueueScreen() {
                   type="button"
                   onClick={() => setLoadDayOpen(true)}
                   disabled={showGhost}
-                  className={`tap-target inline-flex min-h-[36px] items-center gap-1.5 rounded-pill bg-paper-100 px-3 font-sans text-xs
+                  className={`tap-target inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-paper-100 px-4 font-sans text-xs
                     font-semibold text-blue-950 transition duration-fast active:scale-95
                     ${showGhost ? 'pointer-events-none opacity-40' : 'hover:bg-sand-100'}`}
                 >
@@ -604,7 +580,6 @@ export default function MealQueueScreen() {
                     onAdd={setAddSlotKey}
                     onOpenSuggestions={setSuggestionsSlot}
                     ghost={showGhost}
-                    onSaveBlocked={showSnackbar}
                   />
                 ))}
               </motion.div>
@@ -622,9 +597,9 @@ export default function MealQueueScreen() {
 
         {newPlanOpen && (
           <NewPlanSheet
-            favorites={library}
+            noneFit={!!pool && PLAN_SLOTS.every((s) => pool[s.key].length === 0)}
             weeks={savedWeeks}
-            ready={!!profile}
+            ready={!!profile && !!candidates}
             generating={generating}
             onRandomize={handleRandomize}
             onLoadWeek={handleLoadWeek}

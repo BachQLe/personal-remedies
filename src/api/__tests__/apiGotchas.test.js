@@ -9,7 +9,7 @@
  *      verdict, and unscored is never silently turned into neutral.
  *   3. `suggest` takes `fineFoodGroup`; `detailed` takes `coarseFoodGroup`.
  *
- * Overlaps nutridigm.test.js / saveGate.test.js / rating.test.js on purpose
+ * Overlaps nutridigm.test.js / rating.test.js on purpose
  * only where needed; this file adds the other wrappers, the adapter hop and
  * the verdict layer. `fetch` is mocked — no real network calls.
  */
@@ -19,7 +19,6 @@ import {
   fetchTopDoOrDonts, fetchSuggest, fetchDetailed, fetchReferences,
 } from '../nutridigm.js';
 import { numericIdToRating } from '../../utils/rating.js';
-import { getSaveBlockReason, recipeToSaveItem } from '../../utils/saveGate.js';
 import { summarizeGoodForMe } from '../../screens/search/goodForMe.js';
 
 const res = (status, body) => ({
@@ -101,20 +100,6 @@ describe('gotcha 2: Neutral/OK is never a safety guarantee', () => {
     expect([1, 2, 3].map((n) => numericIdToRating(n).kind)).toEqual(['star', 'star', 'star']);
     expect(numericIdToRating(4)).toEqual({ kind: 'neutral', count: 0 });
     expect(numericIdToRating(undefined)).toBeNull();
-  });
-
-  it('getSaveBlockReason blocks an unscored recipe, so "no data" is never treated as saveable-by-default', () => {
-    expect(getSaveBlockReason({ kind: 'recipe', numericId: null, tier: null })).toBe('unscored');
-    expect(getSaveBlockReason({ kind: 'recipe' })).toBe('unscored');
-    expect(getSaveBlockReason(recipeToSaveItem({ id: 1, title: 'No score yet' }))).toBe('unscored');
-  });
-
-  it('getSaveBlockReason only blocks ingredient/harmful/unscored: neutral is "scored", not safe', () => {
-    // The gate is a block-list. A neutral recipe passes because it IS scored
-    // (and not harmful); that is not an endorsement — its tier stays null.
-    expect(getSaveBlockReason({ kind: 'recipe', numericId: 4, tier: null })).toBeNull();
-    expect(getSaveBlockReason({ kind: 'food', numericId: 4, tier: null })).toBe('ingredient');
-    expect(getSaveBlockReason({ kind: 'recipe', numericId: 5, tier: 'poor' })).toBe('harmful');
   });
 
   it('summarizeGoodForMe never turns neutral or unscored rows into a "good" verdict', () => {

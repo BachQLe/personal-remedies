@@ -1,18 +1,16 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { X, Bookmark, ChevronLeft, ExternalLink } from 'lucide-react';
+import { X, ExternalLink } from 'lucide-react';
 import ConditionTag from './shared/ConditionTag.jsx';
-import Icon from './shared/Icon.jsx';
+import Icon, { BackArrow } from './shared/Icon.jsx';
 import Skeleton from './shared/Skeleton.jsx';
 import FoodRating from './shared/FoodRating.jsx';
 import StudyReferences from './shared/StudyReferences.jsx';
 import EmptyState from './shared/EmptyState.jsx';
 import { SlowLoadingNote } from './shared/DataState.jsx';
 import { getServingSize, getRecipeFlaggedItems } from '../api/localTables.js';
-import { getLibrary, addToLibrary, removeFromLibrary } from '../state/library.js';
 import { getFoodFacts, assessFood, getFoodIdByName, getGroupLabel } from '../api/api.js';
 import { storage } from '../api/storage.js';
-import { getSaveBlockReason, SAVE_BLOCK_MESSAGES } from '../utils/saveGate.js';
 import {
   resolveIsRecipe,
   resolveRecipeLinkTarget,
@@ -24,14 +22,21 @@ import {
 import { getNonFoodIcon } from '../api/ingredientImages.js';
 import { resolveCardIngredients } from '../api/ingredientDerivation.js';
 import IngredientSwaps from './shared/IngredientSwaps.jsx';
-import Snackbar from './shared/Snackbar.jsx';
 import { openUrl } from '../api/browser.js';
+import { formatCalories } from '../api/calorieNeeds.js';
+import NutrientContent from './NutrientContent.jsx';
+import { isContentNutrient } from '../api/contentTable.js';
 
 const DISMISS_THRESHOLD = 100;
 
 // Recipe back face: ingredients block is hidden for now (not deleted) — flip
 // back to true to restore it.
 const SHOW_RECIPE_INGREDIENTS = false;
+
+// Nutrient content + top sources (checklist 7.4) read a USDA stand-in until the
+// PR `contents` table arrives via AWS — dev only until then (Mory: users never
+// see USDA). Set true once contentTable.js reads the real table.
+const SHOW_NUTRIENT_CONTENT = import.meta.env.DEV;
 
 // Open/close entrance-exit animation (separate from the drag-dismiss
 // transform above, which only ever applies while fully open). Opening lifts
@@ -157,7 +162,6 @@ function ConditionRow({ conditionAssessment, showReferences = true }) {
 export default function FoodDetailCard({ item: itemProp, open, onClose, listType }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [saved, setSaved] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [dragY, setDragY] = useState(0);
 
@@ -225,37 +229,8 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
   const [dragging, setDragging] = useState(false);
   const dragOriginY = useRef(0);
 
-  const [snackbar, setSnackbar] = useState(null);
-  const snackbarIdRef = useRef(0);
-  const undoFnRef = useRef(null);
-  const showSnackbar = useCallback((message, canUndo = false, undoFn = null) => {
-    snackbarIdRef.current += 1;
-    undoFnRef.current = undoFn;
-    setSnackbar({ id: snackbarIdRef.current, message, canUndo });
-  }, []);
-  const handleSnackbarUndo = useCallback(() => {
-    undoFnRef.current?.();
-    setSnackbar(null);
-  }, []);
-
   const isRecipe = resolveIsRecipe(item);
-  // Hoisted so both the save gate below AND handleSave's addToLibrary
-  // payload use the exact same value — addToLibrary previously omitted
-  // `kind` entirely, so items saved from this card recomputed as
-  // 'ingredient' later (getSaveBlockReason short-circuits on a missing kind).
-  const kind = isRecipe ? 'recipe' : 'food';
   const combinedFoodId = item?.foodId ?? resolvedFoodId ?? null;
-
-  // Save-gate: translate this card's item shape (isRecipe + async assessment)
-  // into the { id, kind, tier, numericId } shape getSaveBlockReason expects.
-  // 'ingredient' needs no score, so it shows at once. The harmful/unscored
-  // checks need the assessment's tier/numericId, so while detailLoading is
-  // true they're withheld rather than shown then flipped off once the
-  // assessment resolves. Passing numericId (not just tier) makes this exact
-  // rather than relying on saveGate's tier-only fallback.
-  const gateItem = { id: combinedFoodId, kind, tier: assessment?.tier, numericId: assessment?.numericId };
-  const gateReason = getSaveBlockReason(gateItem);
-  const blockReason = detailLoading && gateReason !== 'ingredient' ? null : gateReason;
 
   // Lock body scroll while the card is open or animating closed — tied to
   // `mounted` rather than `open` so the background doesn't jump/scroll out
@@ -278,18 +253,6 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
     // `openDetails`: opened to read the references, or restored by Back.
     setFlipped(open && !!item?.openDetails);
     setDragY(0);
-  }
-
-  // Sync saved state with library whenever the effective (front-facing) food
-  // changes. Same render-time pattern as the reset above, keyed on the
-  // open/combinedFoodId pair the old effect depended on.
-  const savedSyncKey = open && combinedFoodId != null ? combinedFoodId : null;
-  const [lastSavedSyncKey, setLastSavedSyncKey] = useState(savedSyncKey);
-  if (savedSyncKey !== lastSavedSyncKey) {
-    setLastSavedSyncKey(savedSyncKey);
-    if (savedSyncKey != null) {
-      setSaved(getLibrary().some((f) => f.id === savedSyncKey));
-    }
   }
 
   // Self-load facts + assessment for the current item.
@@ -413,32 +376,20 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
     navigate(path);
   };
 
+  // Opens another food's card on this screen while remembering this one, so
+  // Back returns to this card's details (same pattern as leaveCardFor).
+  const openFoodCard = (food) => {
+    onClose?.();
+    const { pathname, search, hash, state } = location;
+    navigate({ pathname, search, hash }, { replace: true, state: { ...state, reopenCard: { ...item, openDetails: true } } });
+    navigate({ pathname, search, hash }, { state: { ...state, reopenCard: food } });
+  };
+
   const handleClose = useCallback(() => {
     setFlipped(false);
     setDragY(0);
     onClose?.();
   }, [onClose]);
-
-  const handleSave = useCallback(() => {
-    if (combinedFoodId == null) return;
-    if (saved) {
-      removeFromLibrary(combinedFoodId);
-    } else {
-      addToLibrary({
-        id: combinedFoodId,
-        name: item?.name,
-        image: item?.image ?? facts?.photo,
-        // Enrichment from the loaded assessment — null (never fabricated)
-        // when the assessment hasn't loaded or the field is absent.
-        group: assessment?.food?.group ?? null,
-        fineGroup: assessment?.food?.fineGroup ?? null,
-        tier: assessment?.tier ?? null,
-        numericId: assessment?.numericId ?? null,
-        kind,
-      });
-    }
-    setSaved((s) => !s);
-  }, [saved, combinedFoodId, item, facts, assessment, kind]);
 
   const onHandleDown = (e) => {
     isDragging.current = true;
@@ -467,6 +418,7 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
   if (!mounted || !item) return null;
 
   const servingSize = getServingSize(combinedFoodId);
+  const calories = isRecipe ? formatCalories(item?.nutritionPerServing?.calories) : null;
   // Sunny's R items are prepared foods: recipes to the app, but with no recipe page.
   const hasRecipePage = isRecipe && !getRecipeFlaggedItems().some((flagged) => flagged.foodItemID === combinedFoodId);
   const dismissProgress = Math.min(1, dragY / DISMISS_THRESHOLD);
@@ -591,38 +543,6 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
               <div className="w-14 h-1.5 rounded-full bg-white/60" />
             </div>
 
-            {/* Save — top-left. Blocked (not-yet-saved, gated) items render a
-                slashed bookmark and toast the reason instead of saving —
-                see saveGate.js. Removal is always allowed regardless of
-                blockReason. */}
-            <button
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => {
-                if (!saved && blockReason) {
-                  showSnackbar(SAVE_BLOCK_MESSAGES[blockReason]);
-                  return;
-                }
-                handleSave();
-              }}
-              className={`absolute top-4 left-4 z-20 w-11 h-11 rounded-full flex items-center justify-center
-                shadow-md transition-all duration-fast backdrop-blur-sm
-                ${saved ? 'bg-white text-forest-700' : 'bg-white/90 text-char-500 hover:text-char-900'}`}
-              aria-label={saved ? 'Remove from My Favorites' : (blockReason ? SAVE_BLOCK_MESSAGES[blockReason] : 'Add to My Favorites')}
-            >
-              {!saved && blockReason ? (
-                <span className="relative inline-flex items-center justify-center" style={{ width: 20, height: 20 }}>
-                  <Bookmark size={20} aria-hidden="true" />
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-0 top-1/2 h-[1.5px] w-[141%] bg-current"
-                    style={{ transform: 'translateY(-50%) rotate(-45deg)', transformOrigin: 'center' }}
-                  />
-                </span>
-              ) : (
-                <Bookmark size={20} fill={saved ? 'currentColor' : 'none'} aria-hidden="true" />
-              )}
-            </button>
-
             {/* X close — top-right */}
             <button
               onPointerDown={(e) => e.stopPropagation()}
@@ -661,6 +581,7 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
               {servingSize && (
                 <p className="text-[0.875rem] text-white font-sans">Serving size: {servingSize}</p>
               )}
+              {calories && <p className="text-[0.875rem] text-white font-sans">{calories} cal per serving</p>}
               <p className="text-[0.875rem] text-white/60 font-sans">
                 Ask your doctor before changing your diet, especially if you take medication.
               </p>
@@ -674,7 +595,7 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
                 <div className="flex flex-col gap-1">
                   {conditionGroups.map((g) => (
                     <div key={g.key} className="flex items-start gap-2 flex-wrap">
-                      <p className="text-[0.875rem] font-label tracking-[0.14em] uppercase text-white/50 flex-none pt-0.5">
+                      <p className="eyebrow text-white/50 flex-none pt-0.5">
                         {g.label}
                       </p>
                       <div className="flex flex-wrap gap-1.5">
@@ -705,8 +626,7 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
               <button
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => setFlipped(true)}
-                className="mt-2 w-full py-3.5 rounded-xl bg-white text-blue-950
-                  font-display font-semibold text-base shadow-fab
+                className="btn mt-2 w-full bg-white text-blue-950 shadow-fab
                   transition-all duration-base ease-ds-out
                   hover:bg-sand-50 hover:-translate-y-[1px] hover:shadow-lg
                   active:translate-y-[1px] active:scale-[0.99]"
@@ -750,12 +670,12 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
               </div>
               <button
                 onClick={() => setFlipped(false)}
-                className="tap-target min-w-0 min-h-9 px-3.5 rounded-full bg-white border border-neutral-200
+                className="tap-target min-w-0 min-h-9 px-3.5 rounded-md bg-white border border-blue-950/10
                   flex items-center gap-1 text-char-600 text-sm font-sans
                   hover:bg-sand-100 transition-all duration-fast shadow-xs"
                 aria-label="Back to overview"
               >
-                <ChevronLeft size={15} aria-hidden="true" />
+                <BackArrow width={20} height={20} aria-hidden="true" />
                 <span>Overview</span>
               </button>
             </div>
@@ -768,8 +688,8 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
                     pills, and for foods only: study counts, expandable
                     citations, "couldn't load studies" state). Recipes show
                     verdicts but never studies. */}
-                <div className="rounded-xl border border-neutral-300/50 shadow-xs bg-white p-4">
-                  <p className="text-[0.875rem] font-label tracking-[0.14em] uppercase text-char-400 mb-3">
+                <div className="rounded-xl border border-blue-950/10 shadow-xs bg-white p-4">
+                  <p className="eyebrow mb-3">
                     Conditions in your profile
                   </p>
 
@@ -804,8 +724,8 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
                         <button
                           type="button"
                           onClick={handleRetry}
-                          className="px-5 py-2.5 rounded-xs bg-forest-700 text-white text-sm font-semibold font-sans
-                            transition-all duration-fast ease-ds-out hover:bg-forest-800 active:scale-[0.98]"
+                          className="btn btn-primary btn-sm
+                            transition-all duration-fast ease-ds-out active:scale-[0.98]"
                         >
                           Retry
                         </button>
@@ -829,6 +749,11 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
                     />
                   )}
                 </div>
+
+                {SHOW_NUTRIENT_CONTENT && !isRecipe && combinedFoodId != null
+                  && (isContentNutrient(combinedFoodId) || !nonFoodIcon) && (
+                  <NutrientContent key={combinedFoodId} foodId={combinedFoodId} onOpenFood={openFoodCard} />
+                )}
 
                 {/* Ingredients (+ per-ingredient healthy swaps) — recipes
                     only. Real C1-overlay ingredient facts win whenever the
@@ -874,9 +799,9 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
                     `realIngredients` (above) when a C1 overlay match exists,
                     or nothing. */}
                 {!isRecipe && item?.topFoodsForConditions?.length > 1 && (
-                  <div className="rounded-xl border border-neutral-300/50 shadow-xs bg-white p-4">
+                  <div className="rounded-xl border border-blue-950/10 shadow-xs bg-white p-4">
                     {/* COPY-REVIEW: flagged for C2 health-claim audit */}
-                    <p className="text-[0.875rem] font-label tracking-[0.14em] uppercase text-char-400 mb-3">
+                    <p className="eyebrow mb-3">
                       Top-ranked foods for your conditions
                     </p>
                     <div className="flex gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1">
@@ -934,7 +859,7 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
                   <button
                     type="button"
                     onClick={() => leaveCardFor(groupLinkTarget.path)}
-                    className="w-full flex items-center justify-between gap-3 rounded-xl border border-neutral-300/50
+                    className="w-full flex items-center justify-between gap-3 rounded-sm border border-blue-950/10
                       shadow-xs bg-white p-4 text-left transition-all duration-base ease-ds-out
                       hover:border-forest-300 hover:shadow-card active:scale-[0.99]"
                   >
@@ -956,7 +881,7 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
                   <button
                     type="button"
                     onClick={() => leaveCardFor('/app/suggestions?tab=groups&mode=fine')}
-                    className="w-full flex items-center justify-between gap-3 rounded-xl border border-neutral-300/50
+                    className="w-full flex items-center justify-between gap-3 rounded-sm border border-blue-950/10
                       shadow-xs bg-white p-4 text-left transition-all duration-base ease-ds-out
                       hover:border-forest-300 hover:shadow-card active:scale-[0.99]"
                   >
@@ -978,9 +903,7 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
               <div className="flex-shrink-0 px-4 pb-4">
                 <button
                   onClick={handleGetRecipe}
-                  className="w-full py-3.5 px-4 rounded-xl bg-blue-950 text-white
-                    font-display font-semibold text-base shadow-fab
-                    flex items-center justify-center gap-2
+                  className="btn btn-primary w-full shadow-fab
                     transition-all duration-base ease-ds-out
                     hover:-translate-y-[1px] hover:shadow-lg
                     active:translate-y-[1px] active:scale-[0.99]"
@@ -994,11 +917,6 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
 
         </div>
       </div>
-
-      {/* Mounted outside the (transformed) card wrapper — a `transform` on an
-          ancestor creates a new containing block for `fixed` descendants,
-          which would break Snackbar's viewport-anchored positioning. */}
-      <Snackbar snackbar={snackbar} onUndo={handleSnackbarUndo} onDismiss={() => setSnackbar(null)} />
     </div>
   );
 }

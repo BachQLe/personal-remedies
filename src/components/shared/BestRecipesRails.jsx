@@ -16,7 +16,6 @@
 
 import { ChevronRight } from 'lucide-react';
 import FoodImageCard from './FoodImageCard.jsx';
-import SaveButton from './SaveButton.jsx';
 import MealTypeTag, { displayTagForItem } from './mealTypeMeta.jsx';
 import { PLAN_SLOTS } from '../../api/config.js';
 import { dragScrollProps } from './dragScroll.js';
@@ -33,26 +32,18 @@ import { dragScrollProps } from './dragScroll.js';
  * @param {(slotKey: string) => void} [props.onSeeMore] - shows a "See more"
  *   link in a slot's header (only when its pool is non-empty) that opens a
  *   full browse view for that slot.
- * @param {(message: string) => void} [props.onSaveBlocked] - forwarded to
- *   every card's `SaveButton`; the consuming screen routes this into its own
- *   snackbar.
  * @param {boolean} [props.showSubtitle] - render the card's secondary line
  *   (source name / tier) under its title. On by default.
  * @param {boolean} [props.showMealTag] - render the card's corner meal-type
  *   chip. On by default.
- * @param {boolean} [props.saveAtTop] - put the save bookmark in the card's
- *   top-right instead of bottom-right, leaving the bottom to the title (the
- *   home screen's card layout).
  */
 export default function BestRecipesRails({
   candidatesBySlot,
   onSelectCard,
   showScrollbar = false,
   onSeeMore,
-  onSaveBlocked,
   showSubtitle = true,
   showMealTag = true,
-  saveAtTop = false,
 }) {
   return (
     <div className="flex flex-col gap-6">
@@ -104,8 +95,6 @@ export default function BestRecipesRails({
                         numericId={item.numericId}
                         onClick={() => onSelectCard?.(item)}
                         className="w-full"
-                        saveAction={() => <SaveButton item={item} onBlocked={onSaveBlocked} />}
-                        saveActionPosition={saveAtTop ? 'top' : 'bottom'}
                       />
                     </div>
                   );

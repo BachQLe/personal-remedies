@@ -26,7 +26,6 @@ import {
   applyFavoritesPrune,
 } from '../favoritesPrune.js';
 import {
-  generateWeekFromFavorites,
   loadSavedDay,
   loadSavedPlan,
   ensurePlanForWeek,
@@ -247,14 +246,13 @@ describe('while the prune is pending', () => {
   const key = todayKey();
   const livePlan = () => ({ version: 2, conditionsKey: '7,8', conditionNames: [], days: { [key]: { slots: slots(), eaten: [] } } });
 
-  it('generateWeekFromFavorites, loadSavedDay and loadSavedPlan refuse and change nothing', async () => {
+  it('loadSavedDay and loadSavedPlan refuse and change nothing', async () => {
     seed();
     setPlan(livePlan());
     storage.set('savedDays', [{ id: 'd1', name: 'A', savedAt: 'x', slots: slots({ lunch: [fav(2, 'Fine Two')] }) }]);
     markFavoritesPrunePending();
     const before = getPlan();
 
-    expect(await generateWeekFromFavorites(NEW_PROFILE, getLibrary())).toEqual({ ok: false, reason: 'prune-pending' });
     expect(loadSavedDay('d1', key)).toEqual({ ok: false, reason: 'prune-pending' });
     expect(loadSavedPlan('w1')).toBe(false);
 
@@ -270,7 +268,5 @@ describe('while the prune is pending', () => {
     await applyFavoritesPrune(await findRecipesToPrune(NEW_PROFILE), NEW_PROFILE);
 
     expect(loadSavedPlan('w1')).toBe(true);
-    const generated = await generateWeekFromFavorites(NEW_PROFILE, getLibrary());
-    expect(generated.ok).toBe(true);
   });
 });

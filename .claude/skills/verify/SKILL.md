@@ -24,10 +24,10 @@ Playwright is installed globally (resolve via `createRequire(execSync('npm root 
 ## Observe: request filter gotcha
 - When counting Nutridigm calls with a regex like `/suggest|detailed/`, exclude `localhost` first — the dev server serves `/src/screens/suggestions/*.jsx`, which matches `suggest` and looks like 10 phantom API calls per page load.
 
-## Plan screen: My Favorites flow (Oct 2026)
-- A plan only ever comes from the user's favorites (the `library` store) or a saved week. Seeding a profile alone and opening `/app/plan` lands on the **"No meal plan yet"** empty state — expected.
-- **Quickest scripted path to a filled plan**: `/app/recipes` → click several bookmark buttons (adds to My Favorites) → `/app/plan` → "Build my meal plan" (first run) or the "New meal plan" button in the week card → "Randomize from my favorites". Lands on today with a "Meal plan created" toast; each meal has at most 3 recipes, none repeated within a day.
-- Day view has no shuffle / regenerate / pin / meal tags. Each meal ends with an "Add from favorites" tile; cards have an X (Undo in the toast). The week card (day strip) holds "New meal plan", "Save week" and "Load week"; the day card at the top of the day holds the calories plus smaller "Save day" / "Load day". No FAB; My Meal Plan / My Favorites tabs sit on top.
-- `/app/favorites` (My Favorites): favorite recipes (grouping `<select>`), saved days, saved weeks (tap = read-only peek with Delete).
+## Plan screen: My Preferences opt-out flow (Nov 2026)
+- No bookmarks anywhere. Every candidate recipe (`getFavoriteCandidates`, up to 40 per meal) is available unless X-ed out on `/app/favorites` ("My Preferences"). Blocked recipes live in `src/state/blocked.js`. `/app/recipes` redirects to `/app/favorites`.
+- Seeding a profile alone and opening `/app/plan` lands on the **"No meal plan yet"** empty state, which is expected. Click "Build my meal plan" to randomize from candidates minus the blocked ones. Each meal has at most 3 recipes.
+- Day view: meal cards have an X (Undo in the toast) and an add tile. The week card holds "New meal plan", "Save week" and "Load week". The My Meal Plan / My Preferences tabs sit on top.
+- `/app/favorites`: candidates grouped Breakfast / Lunch & Dinner / Snacks & Desserts / Beverages, each card with an X. "Show blocked recipes (n)" opens the X-ed ones with a restore button. Saved days and weeks sit below.
 - Condition-change pruning: set `favoritesPrunePending: true` inside the `remedi.v1` object and reload — generation and Load day/week are blocked until `FavoritesPruneNotice` re-scores and clears the flag. With conditions 203/244 nothing is ranked low, so it clears silently; exercising the notice itself needs stubbed scoring.
 - 5 slots render in order: Breakfast, Lunch, Dinner, Snacks & Desserts, Beverages. Calories render as a plain `N cal` — no minus, no "~" (see `formatCalories`).

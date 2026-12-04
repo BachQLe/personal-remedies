@@ -86,8 +86,8 @@ import { storage } from '../api/storage.js';
  *   (produced via `toLocaleDateString('en-CA')` — NEVER `toISOString`) →
  *   PlanDayState. A rolling 7-day window: see `ensurePlanForWeek` in
  *   src/api/planBuilder.js for how days enter/leave this map.
- * @property {Object<string, PlanItem[]>} [picksBySlot] - slotKey → the favorites
- *   that fit that slot (`favoritesBySlot`, src/api/planBuilder.js). Every day's
+ * @property {Object<string, PlanItem[]>} [picksBySlot] - slotKey → the available
+ *   recipes that fit that slot (`availableBySlot`, src/api/planBuilder.js). Every day's
  *   slots are drawn from here, and `ensurePlanForWeek` fills the trailing day
  *   from it as the window rolls — never from the suggestion pools. Absent on
  *   plans persisted before this field existed; those never get trailing days

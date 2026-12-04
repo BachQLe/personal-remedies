@@ -3,19 +3,18 @@ import { Plus } from 'lucide-react';
 import BottomSheet from '../../components/shared/BottomSheet.jsx';
 import { getIngredientImage } from '../../api/ingredientImages.js';
 import { getOverlayImageFile } from '../../api/localTables.js';
-import { mealTypeToRecipesHref } from '../../utils/foodDetailCard.js';
 import { COPY, SHEET_Z } from './plannerCopy.js';
 
 /**
- * The + tile's sheet: the user's favorites for ONE meal, minus what is already
- * in the day. Tapping one adds it. When nothing is left to add it says why;
- * with no favorites for the meal at all it goes straight to that meal's recipes,
- * otherwise to My Favorites.
+ * The + tile's sheet: the available recipes (candidates minus blocked) for ONE
+ * meal, minus what is already in the day. Tapping one adds it. When nothing is
+ * left to add it says why and links to My Preferences, where blocked recipes
+ * can be restored.
  *
  * @param {Object} props
  * @param {{key: string, label: string, recipeMealType: string|string[]}} props.slot
- * @param {Array<Object>} props.options - favorites for this meal not yet in the day
- * @param {boolean} props.hasAny - whether the meal has any favorites at all
+ * @param {Array<Object>} props.options - available recipes for this meal not yet in the day
+ * @param {boolean} props.hasAny - whether the meal has any available recipes at all
  * @param {(item: Object) => void} props.onAdd
  * @param {() => void} props.onClose
  */
@@ -29,7 +28,7 @@ export default function AddFavoriteSheet({ slot, options, hasAny, onAdd, onClose
               <button
                 type="button"
                 onClick={() => onAdd(item)}
-                className="flex min-h-[64px] w-full items-center gap-3 rounded-xl bg-paper-200 p-2 pr-4 text-left
+                className="flex min-h-[64px] w-full items-center gap-3 rounded-sm bg-paper-200 p-2 pr-4 text-left
                   transition duration-fast active:scale-[0.99]"
               >
                 <img
@@ -54,11 +53,10 @@ export default function AddFavoriteSheet({ slot, options, hasAny, onAdd, onClose
             {hasAny ? COPY.addAllUsed(slot.label) : COPY.addNone(slot.label)}
           </p>
           <Link
-            to={hasAny ? '/app/favorites' : mealTypeToRecipesHref([slot.recipeMealType].flat()[0])}
-            className="inline-flex min-h-[44px] items-center rounded-pill bg-blue-950 px-5 py-2 font-sans text-sm font-semibold text-white
-              transition duration-fast hover:bg-blue-900 active:scale-[0.99]"
+            to="/app/favorites"
+            className="btn btn-primary active:scale-[0.99]"
           >
-            {hasAny ? COPY.goToFavorites : COPY.chooseMealRecipes(slot.label)}
+            {COPY.goToFavorites}
           </Link>
         </div>
       )}
