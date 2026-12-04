@@ -35,12 +35,12 @@ async function setup({ rating = () => 2, suggest = {} } = {}) {
 }
 
 describe('getFavoriteCandidates', () => {
-  it('caps every meal at the Limit (20)', async () => {
+  it('caps every meal at the Limit (40)', async () => {
     const { inSlot } = await setup();
     for (const type of ['breakfast', 'lunch', 'dinner', 'snack', 'beverage']) {
-      expect(inSlot(type).length).toBeLessThanOrEqual(20);
+      expect(inSlot(type).length).toBeLessThanOrEqual(40);
     }
-    expect(inSlot('lunch').length).toBe(20);
+    expect(inSlot('lunch').length).toBe(40);
   });
 
   it('lunch and dinner share a pool; none of it is negative', async () => {
@@ -69,8 +69,11 @@ describe('getFavoriteCandidates', () => {
     });
   });
 
-  it('never lists the same smoothie recipe twice (5023/5028/5030 share a URL)', async () => {
-    const { recipes } = await setup();
-    expect(recipes.filter((r) => [5023, 5028, 5030].includes(r.id))).toHaveLength(1);
+  it('never lists the same smoothie recipe twice within a meal (5023/5028/5030 share a URL)', async () => {
+    const { inSlot } = await setup();
+    // Dedupe is per meal: at the Limit of 40 the MP-Recipes L/D copy (5023) also reaches the lunch pool.
+    for (const type of ['breakfast', 'lunch', 'dinner', 'snack', 'beverage']) {
+      expect(inSlot(type).filter((r) => [5023, 5028, 5030].includes(r.id)).length).toBeLessThanOrEqual(1);
+    }
   });
 });

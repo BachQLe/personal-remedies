@@ -19,7 +19,7 @@ function cardImage(item) {
  * SchedulerView - the "list view": an accordion of days, each expanding to its
  * meals (grouped by `PLAN_SLOTS` order, each row tagged with its meal type)
  * and a calorie line. Hidden from the plan screen; it renders the peeks of a
- * saved day / saved week in My Favorites.
+ * saved day / saved week in My Preferences.
  *
  * The day total is the same `estimatePlanDayCalories` call the plan's day view
  * uses, so the two never disagree. A lone day starts expanded.

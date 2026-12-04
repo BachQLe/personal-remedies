@@ -27,7 +27,6 @@ import ProfileScreen from "./screens/profile/ProfileScreen";
 import ImportantNotesScreen from "./screens/profile/ImportantNotesScreen";
 import HowToUseScreen from "./screens/home/HowToUseScreen";
 import MealQueueScreen from "./screens/plan/MealQueueScreen";
-import RecipesScreen from "./screens/recipes/RecipesScreen";
 import FavoritesScreen from "./screens/favorites/FavoritesScreen";
 import FavoritesPruneNotice from "./screens/favorites/FavoritesPruneNotice";
 import RestoredFoodCard from "./components/RestoredFoodCard";
@@ -230,7 +229,7 @@ function App() {
               <Route path="/app/suggestions" element={<SuggestionsScreen />} />
               <Route path="/app/suggestions/group/:groupId" element={<RequireEntitlement feature="food_group_detail"><GroupDetailScreen /></RequireEntitlement>} />
               <Route path="/app/suggestions/fine/:fineGroupId" element={<RequireEntitlement feature="suggest"><FineGroupDetailScreen /></RequireEntitlement>} />
-              <Route path="/app/recipes" element={<RecipesScreen />} />
+              <Route path="/app/recipes" element={<Navigate to="/app/favorites" replace />} />
               <Route path="/app/favorites" element={<FavoritesScreen />} />
               <Route path="/app/plan" element={<RequireEntitlement feature="plan"><MealQueueScreen /></RequireEntitlement>} />
               <Route path="/app/profile" element={<ProfileScreen />} />

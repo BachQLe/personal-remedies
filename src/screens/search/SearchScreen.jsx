@@ -9,12 +9,9 @@ import { getServingSize } from '../../api/localTables.js';
 import { getRecentSearches, addRecentSearch } from '../../state/recentSearches.js';
 import Icon from '../../components/shared/Icon.jsx';
 import FoodDetailCard from '../../components/FoodDetailCard.jsx';
-import SaveButton from '../../components/shared/SaveButton.jsx';
 import BackButton from '../../components/shared/BackButton.jsx';
 import DataState from '../../components/shared/DataState.jsx';
 import { useAsyncData } from '../../hooks/useAsyncData.js';
-import { useSnackbar } from '../../context/SnackbarContext.jsx';
-import { recipeToSaveItem } from '../../utils/saveGate.js';
 import GoodForMeSheet from './GoodForMeSheet.jsx';
 import RequireEntitlement from '../../components/shared/RequireEntitlement.jsx';
 import { useEntitlement } from '../../components/shared/useEntitlement.js';
@@ -87,10 +84,7 @@ async function attachFoodGroupLabels(sections) {
   return sections;
 }
 
-function ResultRow({ kind, title, subtitle, servingSize, onClick, saveItem, onSaveBlocked, onGoodForMe }) {
-  // `saveItem` is opt-in — only recipe rows carry one (they're the only
-  // saveable kind here; a plain food/nutrient/herbal result has nothing to
-  // save, so passing a SaveButton for it would always render as blocked).
+function ResultRow({ kind, title, subtitle, servingSize, onClick, onGoodForMe }) {
   const isRecipe = kind === 'recipe';
   const goodForMeUnlocked = useEntitlement('good_for_me');
   if (onGoodForMe) {
@@ -146,10 +140,6 @@ function ResultRow({ kind, title, subtitle, servingSize, onClick, saveItem, onSa
         <p className="font-semibold row-title text-char-900 leading-tight">{title}</p>
         {subtitle && <p className="text-xs text-char-500 mt-0.5">{subtitle}</p>}
       </div>
-
-      {saveItem && (
-        <SaveButton item={saveItem} onBlocked={onSaveBlocked} className="flex-shrink-0" />
-      )}
     </motion.button>
   );
 }
@@ -200,7 +190,6 @@ export default function SearchScreen({ active, onClose }) {
   const inputRef = useRef(null);
   const debounceRef = useRef(null);
   const profile = useRef(getProfile());
-  const { show } = useSnackbar();
 
   const hasQuery = query.trim().length > 0;
   const showResults = hasQuery && !resultsDismissed;
@@ -380,8 +369,6 @@ export default function SearchScreen({ active, onClose }) {
                 title={item.recipe.title}
                 subtitle={item.recipe.sourceName}
                 onClick={() => openRecipe(item.recipe)}
-                saveItem={recipeToSaveItem(item.recipe)}
-                onSaveBlocked={show}
               />
             )}
             </motion.div>

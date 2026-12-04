@@ -1,5 +1,5 @@
 /**
- * favoriteCandidates.js — the My Favorites candidate rules from Implementation Notes for
+ * favoriteCandidates.js — the My Preferences candidate rules from Implementation Notes for
  * Meal Planner (v11-20-26), as data + one pure selector. No network: adapter.js's
  * getFavoriteCandidates supplies the rated sources.
  *
@@ -9,8 +9,8 @@
  */
 import mpDb from '../data/mpDb.json';
 
-// ponytail: Mory hasn't picked the Limit (notes: "20 or 30"). One constant to change.
-export const FAVORITES_LIMIT = 20;
+// ponytail: the user approved 40 per meal (notes: "20 or 30"). One constant to change.
+export const FAVORITES_LIMIT = 40;
 
 const helpful = (n) => Number.isFinite(n) && n >= 1 && n <= 3;
 const notNegative = (n) => Number.isFinite(n) && n >= 1 && n <= 4;

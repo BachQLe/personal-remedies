@@ -1,10 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import BottomSheet from '../../components/shared/BottomSheet.jsx';
 import BackButton from '../../components/shared/BackButton.jsx';
 import SavedList from '../favorites/SavedList.jsx';
-import { favoritesBySlot } from '../../api/api.js';
-import { PLAN_SLOTS } from '../../api/config.js';
 import { COPY, SHEET_Z } from './plannerCopy.js';
 
 function Choice({ title, hint, onClick, disabled, primary }) {
@@ -24,12 +22,12 @@ function Choice({ title, hint, onClick, disabled, primary }) {
 }
 
 /**
- * The ONE "New meal plan" sheet: randomize a week from favorites, or load a
- * saved week (a second view of this same sheet). Carries the favorites-count
- * nudge. Generation still runs with whatever the user has.
+ * The ONE "New meal plan" sheet: randomize a week from the available recipes,
+ * or load a saved week (a second view of this same sheet). Carries the
+ * nothing-available nudge.
  *
  * @param {Object} props
- * @param {Array<Object>} props.favorites - the library
+ * @param {boolean} props.noneFit - no available recipe fits any meal
  * @param {Array<Object>} props.weeks - saved weeks
  * @param {boolean} props.ready - profile loaded (generation needs it)
  * @param {boolean} props.generating
@@ -37,10 +35,8 @@ function Choice({ title, hint, onClick, disabled, primary }) {
  * @param {(id: string) => void} props.onLoadWeek
  * @param {() => void} props.onClose
  */
-export default function NewPlanSheet({ favorites, weeks, ready, generating, onRandomize, onLoadWeek, onClose }) {
+export default function NewPlanSheet({ noneFit, weeks, ready, generating, onRandomize, onLoadWeek, onClose }) {
   const [view, setView] = useState('choices');
-  const bySlot = useMemo(() => favoritesBySlot(favorites), [favorites]);
-  const noneFit = PLAN_SLOTS.every((s) => bySlot[s.key].length === 0);
 
   return (
     <BottomSheet open onClose={onClose} title={view === 'weeks' ? COPY.loadWeekTitle : COPY.newPlanTitle} zClass={SHEET_Z}>

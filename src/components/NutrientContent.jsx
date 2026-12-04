@@ -102,58 +102,75 @@ function FoodContent({ foodId }) {
   );
 }
 
+const top40 = (id) => getTopSources(id, 40);
+const SHOWN = 10;
+
 function TopSources({ foodId, onOpenFood }) {
   const label = NUTRIENTS.find((n) => n.id === Number(foodId))?.label;
-  const data = useLoaded(getTopSources, foodId);
+  const data = useLoaded(top40, foodId);
+
+  const list = (items, offset) => (
+    <ol start={offset + 1}>
+      {items.map((s, j) => {
+        const i = offset + j;
+        const inner = (
+          <>
+            <span className="flex-none w-7 h-7 rounded-full bg-forest-100 text-forest-700 font-semibold text-sm flex items-center justify-center">
+              {i + 1}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-char-900">{s.name}</span>
+              <span className="block text-xs text-char-500">
+                {formatAmount(s.amount)} {s.unit} per {s.servingGrams} g serving
+              </span>
+            </span>
+            {s.level != null && (
+              <span className="flex-none flex flex-col items-end gap-1">
+                <Dots level={s.level} />
+                <span className="text-xs text-char-500">{LEVELS[s.level]}</span>
+              </span>
+            )}
+          </>
+        );
+        const cls = 'w-full flex items-center gap-3 min-h-[44px] py-1.5 px-1 text-left';
+        return (
+          <li key={s.foodId}>
+            {onOpenFood ? (
+              <button
+                type="button"
+                onClick={() => onOpenFood({ foodId: s.foodId, name: s.name })}
+                className={`${cls} rounded hover:bg-sand-50`}
+              >
+                {inner}
+              </button>
+            ) : (
+              <div className={cls}>{inner}</div>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
 
   return (
     <div className={BOX}>
-      <p className={EYEBROW}>Top sources of {label}</p>
+      <p className={EYEBROW}>{data?.length ? `Top ${data.length} richest sources of ${label}` : `Top sources of ${label}`}</p>
       {data === undefined ? (
         <Loading />
       ) : !data?.length ? (
         <p className="text-sm text-char-500 font-sans">No foods ranked for {label} yet.</p>
       ) : (
         <>
-          <ol>
-            {data.map((s, i) => {
-              const inner = (
-                <>
-                  <span className="flex-none w-7 h-7 rounded-full bg-forest-100 text-forest-700 font-semibold text-sm flex items-center justify-center">
-                    {i + 1}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold text-char-900">{s.name}</span>
-                    <span className="block text-xs text-char-500">
-                      {formatAmount(s.amount)} {s.unit} per {s.servingGrams} g serving
-                    </span>
-                  </span>
-                  {s.level != null && (
-                    <span className="flex-none flex flex-col items-end gap-1">
-                      <Dots level={s.level} />
-                      <span className="text-xs text-char-500">{LEVELS[s.level]}</span>
-                    </span>
-                  )}
-                </>
-              );
-              const cls = 'w-full flex items-center gap-3 min-h-[44px] py-1.5 px-1 text-left';
-              return (
-                <li key={s.foodId}>
-                  {onOpenFood ? (
-                    <button
-                      type="button"
-                      onClick={() => onOpenFood({ foodId: s.foodId, name: s.name })}
-                      className={`${cls} rounded hover:bg-sand-50`}
-                    >
-                      {inner}
-                    </button>
-                  ) : (
-                    <div className={cls}>{inner}</div>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
+          {list(data.slice(0, SHOWN), 0)}
+          {data.length > SHOWN && (
+            <details className="group">
+              <summary className="list-none flex items-center justify-between min-h-[44px] cursor-pointer text-sm font-semibold text-forest-700">
+                Show more
+                <Icon name="chevron-down" size={16} className="transition-transform group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              {list(data.slice(SHOWN), SHOWN)}
+            </details>
+          )}
           <p className="text-xs text-char-500 mt-3">Ranked by amount in one serving.</p>
         </>
       )}

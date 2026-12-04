@@ -1,22 +1,15 @@
-import { useState, useCallback, useEffect } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
-import { CalendarPlus } from 'lucide-react';
-import { getLibrary, subscribeLibrary } from '../../state/library.js';
-import { getPlan } from '../../state/dailyPlan.js';
-import { COPY } from '../plan/plannerCopy.js';
+import { useState, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { getProfile, getFavoriteCandidates, buildRecipeDetail } from '../../api/api.js';
 import FoodDetailCard from '../../components/FoodDetailCard.jsx';
-import BackButton from '../../components/shared/BackButton.jsx';
 import DataState, { SlowLoadingNote } from '../../components/shared/DataState.jsx';
 import BottomSheet from '../../components/shared/BottomSheet.jsx';
 import BestRecipesRails from '../../components/shared/BestRecipesRails.jsx';
 import FoodImageCard from '../../components/shared/FoodImageCard.jsx';
-import SaveButton from '../../components/shared/SaveButton.jsx';
 import { MEAL_TYPE_META } from '../../components/shared/mealTypeMeta.jsx';
 import { PLAN_SLOT_KEYS } from '../../api/config.js';
 import { GHOST_RECIPES } from '../../api/ghostData.js';
 import { useAsyncData } from '../../hooks/useAsyncData.js';
-import { useSnackbar } from '../../context/SnackbarContext.jsx';
 
 // No demo conditions here: a missing profile means no condition-scored recipes
 // (getRecipes returns an empty list for an empty conditions array), never a
@@ -124,11 +117,10 @@ export function matchesMealFilter(recipeMealType, filterLabel, alsoFits) {
 
 /**
  * Map a Recipe (adapter.js shape: `title`/`photo`) onto the shape
- * `BestRecipesRails`/`FoodImageCard`/`SaveButton` expect (`name`/`image`/
- * `kind: 'recipe'`) — the same rename `recipeToSaveItem` (saveGate.js) does,
- * but keeping every other Recipe field (title/photo included) so
+ * `BestRecipesRails`/`FoodImageCard` expect (`name`/`image`/
+ * `kind: 'recipe'`) — keeping every other Recipe field (title/photo included) so
  * `handleViewRecipe` below can still read them. `fromSlot` records which
- * rail the card is rendered under (kept for save/favorites grouping; cards on
+ * rail the card is rendered under (cards on
  * this screen show no meal-type chip).
  * @param {import('../../api/types.js').Recipe} recipe
  * @param {string} slotKey
@@ -166,9 +158,8 @@ function bucketRecipesBySlot(recipes) {
 
 /**
  * The recipe browser body — rails, "See more" sheet and detail card — with no
- * page chrome. The one recipe surface in the app: rendered by RecipesScreen
- * below (`/app/recipes`, from My Favorites) and by SuggestionsScreen's Recipes
- * tab, so both entry points show the same recipes.
+ * page chrome, rendered by SuggestionsScreen's Recipes tab (/app/recipes now
+ * redirects to My Preferences).
  */
 export function RecipesBrowser() {
   const [searchParams] = useSearchParams();
@@ -181,7 +172,6 @@ export function RecipesBrowser() {
     const label = mealFilterFromSearchParams(searchParams);
     return LABEL_TO_SLOT_KEY[label] ?? null;
   });
-  const { show } = useSnackbar();
 
   // Primary data fetch (T5A): profile + condition-ranked recipes, via
   // useAsyncData so a real failure gets an honest error panel + working
@@ -291,11 +281,9 @@ export function RecipesBrowser() {
           candidatesBySlot={candidatesBySlot}
           onSelectCard={handleViewRecipe}
           onSeeMore={setBrowseSlot}
-          onSaveBlocked={show}
           showScrollbar
           showSubtitle={false}
           showMealTag={false}
-          saveAtTop
         />
       ) : (
         <DataState
@@ -309,12 +297,10 @@ export function RecipesBrowser() {
             candidatesBySlot={candidatesBySlot}
             onSelectCard={handleViewRecipe}
             onSeeMore={setBrowseSlot}
-            onSaveBlocked={show}
-            showScrollbar
+              showScrollbar
             showSubtitle={false}
             showMealTag={false}
-            saveAtTop
-          />
+            />
         </DataState>
       )}
 
@@ -322,7 +308,7 @@ export function RecipesBrowser() {
           `?meal=` deep link opened straight into). Mirrors
           MealPlannerPicker's SlotBrowseSheet, minus the +/check pick toggle
           (this screen is browse-only, nothing to add to a plan) — just the
-          2-col card grid with each card's save bookmark. */}
+          2-col card grid. */}
       <BottomSheet
         open={!!browseSlot}
         onClose={() => setBrowseSlot(null)}
@@ -338,11 +324,9 @@ export function RecipesBrowser() {
                   id={item.id}
                   image={item.image}
                   title={item.name}
-                  saveActionPosition="top"
                   numericId={item.numericId}
                   onClick={() => handleViewRecipe(item)}
                   className="w-full"
-                  saveAction={() => <SaveButton item={item} onBlocked={show} />}
                 />
               </div>
             ))}
@@ -358,47 +342,5 @@ export function RecipesBrowser() {
       />
     </div>
     </>
-  );
-}
-
-export default function RecipesScreen() {
-  const navigate = useNavigate();
-  const [library, setLibrary] = useState(getLibrary);
-  useEffect(() => subscribeLibrary(setLibrary), []);
-  return (
-    // Green page + white paper shell — the same two-layer background every
-    // other screen uses (see HomeScreen/SuggestionsScreen). `-mb-28` cancels
-    // the AppShell main's pb-28 navbar reserve so the shell's own pb-28
-    // becomes the navbar clearance and paints paper behind the floating
-    // TabBar (appshell-cream-fix pattern).
-    <div className="bg-forest-300 flex flex-col min-h-screen -mb-28">
-      {/* Header zone — on the green page background, above the shell. Back
-          returns to wherever the user came from (My Favorites, or a food
-          card's "other options" link); My Favorites is only the deep-link
-          fallback. Each rail below is its own meal-type filter, so there's no
-          search or filter UI here. */}
-      <div className="px-5 pt-[max(1rem,var(--safe-top))] pb-4 flex flex-col gap-1">
-        <div className="flex items-center gap-3">
-          <BackButton fallback="/app/favorites" />
-          <h1 className="min-w-0 font-display text-title font-semibold leading-tight text-blue-950">Choose recipes</h1>
-        </div>
-      </div>
-
-      {/* Content shell — full-bleed white container with rounded top corners */}
-      <div className="paper-panel flex flex-col">
-        <RecipesBrowser />
-        <div className="mt-8">
-          <button
-            type="button"
-            disabled={library.length === 0 && !getPlan()}
-            onClick={() => navigate('/app/plan')}
-            className="btn btn-primary w-full active:scale-[0.99]"
-          >
-            <CalendarPlus size={16} aria-hidden="true" />
-            {COPY.firstRunCta}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }

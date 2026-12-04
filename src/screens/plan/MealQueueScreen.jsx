@@ -1,16 +1,16 @@
 /**
- * MealQueueScreen - "Your week": the plan's day view. Pick favorites once
- * (My Favorites), then New meal plan builds a week from them in one tap. The
- * week card holds the day strip plus New meal plan, Save week and Load week.
- * Each day lists its meals with + (add a favorite) and X (remove); Save day /
- * Load day sit next to the day's calories at the top of the day. My Favorites /
- * My Meal Plan tabs on top. With no favorites and no plan it redirects to Choose recipes (/app/recipes).
+ * MealQueueScreen - "Your week": the plan's day view. Every candidate recipe is
+ * available unless the user X-ed it out on My Preferences; New meal plan builds
+ * a week from the rest in one tap. The week card holds the day strip plus New
+ * meal plan, Save week and Load week. Each day lists its meals with + (add a
+ * recipe) and X (remove); Save day / Load day sit next to the day's calories
+ * at the top of the day. My Preferences / My Meal Plan tabs on top.
  * No calendars, no shuffling, no regenerating.
  */
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Printer, Share2, HelpCircle, CalendarPlus, Bookmark, ArrowRight, FolderOpen } from 'lucide-react';
-import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import PageHeader from '../../components/shared/PageHeader.jsx';
 import EmptyState from '../../components/shared/EmptyState.jsx';
 import DataState, { SlowLoadingNote } from '../../components/shared/DataState.jsx';
@@ -36,7 +36,8 @@ import {
   getProfile,
   ensurePlanForWeek,
   generateWeekFromFavorites,
-  favoritesBySlot,
+  availableBySlot,
+  getFavoriteCandidates,
   toPlanItem,
   saveCurrentPlan,
   updateSavedPlan,
@@ -52,7 +53,7 @@ import { formatWeekPlanText, buildPrintModel } from '../../api/planExport.js';
 import { printPage, share } from '../../api/browser.js';
 import { PLAN_SLOTS, MAX_SAVED_PLANS, MAX_SAVED_DAYS } from '../../api/config.js';
 import { getPlan, setPlan, subscribePlan, addToSlot, removeFromSlot, insertIntoSlot } from '../../state/dailyPlan.js';
-import { getLibrary, subscribeLibrary } from '../../state/library.js';
+import { getBlocked, subscribeBlocked } from '../../state/blocked.js';
 import { GHOST_PLAN } from '../../api/ghostData.js';
 
 const calmSpring = { type: 'spring', stiffness: 120, damping: 22, mass: 1 };
@@ -92,17 +93,12 @@ function CalorieLine({ slots }) {
   );
 }
 
-// No favorites and no plan yet: nothing to plan from, so go straight to Choose recipes.
-// replace, so Back from Choose recipes doesn't bounce off this redirect again.
 export default function MealQueueScreen() {
-  if (!getLibrary().length && !getPlan()) return <Navigate to="/app/recipes" replace />;
-  return <MealQueue />;
-}
-
-function MealQueue() {
   const { show } = useSnackbar();
   const [plan, setPlanState] = useState(getPlan);
-  const [library, setLibrary] = useState(getLibrary);
+  // Candidate recipes for the profile (null until loaded); `blocked` only re-renders on X/Unblock.
+  const [candidates, setCandidates] = useState(null);
+  const [, setBlocked] = useState(getBlocked);
   const { days: savedDays, weeks: savedWeeks, active: activeSavedPlan } = useSavedLists();
   const [building, setBuilding] = useState(() => getPlan() == null);
   const [loadError, setLoadError] = useState(null);
@@ -136,8 +132,8 @@ function MealQueue() {
 
   useEffect(() => {
     const unsubP = subscribePlan(setPlanState);
-    const unsubL = subscribeLibrary(setLibrary);
-    return () => { unsubP(); unsubL(); };
+    const unsubB = subscribeBlocked(setBlocked);
+    return () => { unsubP(); unsubB(); };
   }, []);
 
   // Load the profile (real conditions only) and keep this week's window full.
@@ -150,6 +146,9 @@ function MealQueue() {
         const fullProfile = { ...(p ?? {}), conditions: p?.conditions ?? [] };
         if (cancelled) return;
         setProfile(fullProfile);
+        getFavoriteCandidates(fullProfile)
+          .then(({ recipes }) => { if (!cancelled) setCandidates(recipes); })
+          .catch((err) => console.error('MealQueueScreen: failed to load candidates', err));
         await ensurePlanForWeek(fullProfile);
       } catch (err) {
         console.error('MealQueueScreen: failed to load plan', err);
@@ -208,7 +207,7 @@ function MealQueue() {
     showSnackbar(COPY.removed, true, () => insertIntoSlot(dateKey, slotKey, item, idx));
   }, [showSnackbar, activeDay]);
 
-  // The + tile: add one of the user's favorites to the open meal.
+  // The + tile: add one of the available recipes to the open meal.
   const handleAddFavorite = useCallback((item) => {
     const dateKey = activeDay;
     const slotKey = addSlotKey;
@@ -308,7 +307,7 @@ function MealQueue() {
     );
   }, [plan, activeSavedPlan, dirty, profile, showSnackbar]);
 
-  // ── New meal plan: randomize from favorites ────────────────────────────────
+  // ── New meal plan: randomize from the available recipes ────────────────────
 
   // Builds a week, lands on today, and runs the calorie-gap check exactly once.
   const handleRandomize = useCallback(async () => {
@@ -317,10 +316,11 @@ function MealQueue() {
     const previousActive = activeSavedPlan;
     setGenerating(true);
     try {
-      const result = await generateWeekFromFavorites(profile, library);
+      const { recipes } = await getFavoriteCandidates(profile);
+      const result = await generateWeekFromFavorites(profile, availableBySlot(recipes));
       setNewPlanOpen(false); // sheets sit above the toast, so close first
       if (!result.ok) {
-        showSnackbar(result.reason === 'prune-pending' ? COPY.prunePending : COPY.noFavorites);
+        showSnackbar(COPY.noFavorites);
         return;
       }
       setSelectedDay(todayKey());
@@ -337,13 +337,13 @@ function MealQueue() {
       if (counted && !uncounted && total < need * CALORIE_GAP_RATIO) setGap({ need, total, announce });
       else announce();
     } catch (err) {
-      console.error('MealQueueScreen: randomize from favorites failed', err);
+      console.error('MealQueueScreen: randomize failed', err);
       setNewPlanOpen(false);
       showSnackbar(COPY.couldNotBuild);
     } finally {
       setGenerating(false);
     }
-  }, [generating, plan, activeSavedPlan, profile, library, showSnackbar]);
+  }, [generating, plan, activeSavedPlan, profile, showSnackbar]);
 
   // ── Saved day ──────────────────────────────────────────────────────────────
 
@@ -381,9 +381,10 @@ function MealQueue() {
     // method === 'share': the native sheet is its own confirmation.
   }, [plan, conditionNames, showSnackbar]);
 
-  // The + tile's sheet: this meal's favorites minus what the day already has.
+  // The + tile's sheet: this meal's available recipes minus what the day already has.
   const addSlot = PLAN_SLOTS.find((s) => s.key === addSlotKey) ?? null;
-  const addPool = addSlot ? favoritesBySlot(library)[addSlot.key] : [];
+  const pool = candidates ? availableBySlot(candidates) : null;
+  const addPool = addSlot && pool ? pool[addSlot.key] : [];
   const idsInDay = new Set(Object.values(daySlots).flat().map((i) => i.id));
 
   return (
@@ -579,7 +580,6 @@ function MealQueue() {
                     onAdd={setAddSlotKey}
                     onOpenSuggestions={setSuggestionsSlot}
                     ghost={showGhost}
-                    onSaveBlocked={showSnackbar}
                   />
                 ))}
               </motion.div>
@@ -597,9 +597,9 @@ function MealQueue() {
 
         {newPlanOpen && (
           <NewPlanSheet
-            favorites={library}
+            noneFit={!!pool && PLAN_SLOTS.every((s) => pool[s.key].length === 0)}
             weeks={savedWeeks}
-            ready={!!profile}
+            ready={!!profile && !!candidates}
             generating={generating}
             onRandomize={handleRandomize}
             onLoadWeek={handleLoadWeek}

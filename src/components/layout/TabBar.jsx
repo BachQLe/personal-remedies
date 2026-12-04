@@ -4,8 +4,8 @@ import Icon from '../shared/Icon.jsx';
 import { ease, dur, spring, sliderSpring } from '../../lib/motion.js';
 
 const TABS = [
-  // `alsoActive`: a sibling route that belongs to this tab's flow (My Favorites and Choose recipes are part of Plan).
-  { to: '/app/plan', label: 'Plan', icon: 'clipboard-list', alsoActive: ['/app/favorites', '/app/recipes'] },
+  // `alsoActive`: a sibling route that belongs to this tab's flow (My Preferences is part of Plan).
+  { to: '/app/plan', label: 'Plan', icon: 'clipboard-list', alsoActive: ['/app/favorites'] },
   { to: '/app/search', label: 'Search', icon: 'search' },
   { to: '/app/home', label: 'Home', icon: 'home' },
   { to: '/app/suggestions', label: 'Choices', icon: 'list' },

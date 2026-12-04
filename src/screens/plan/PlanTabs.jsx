@@ -1,6 +1,6 @@
 /**
- * PlanTabs - the My Meal Plan | My Favorites pair at the top of the plan screen.
- * My Favorites is its own route, but these are true tabs: a tap REPLACES the
+ * PlanTabs - the My Meal Plan | My Preferences pair at the top of the plan screen.
+ * My Preferences is its own route (/app/favorites), but these are true tabs: a tap REPLACES the
  * history entry (like the Best & Worst tabs), so there is no back stack per tab.
  */
 import { useNavigate } from 'react-router-dom';

@@ -44,6 +44,13 @@ describe('getTopSources', () => {
     expect(top.every((r) => r.servingGrams)).toBe(true);
   });
 
+  it('returns up to 40 calcium sources sorted by amount desc', async () => {
+    const top = await getTopSources(1050, 40);
+    expect(top.length).toBeGreaterThan(10);
+    expect(top.length).toBeLessThanOrEqual(40);
+    for (let i = 1; i < top.length; i++) expect(top[i - 1].amount).toBeGreaterThanOrEqual(top[i].amount);
+  });
+
   it('leaves level null for a nutrient with no Daily Value', async () => {
     const top = await getTopSources(1052);
     expect(top.length).toBeGreaterThan(0);

@@ -31,6 +31,7 @@ import {
   getActiveSavedPlan,
   clearActiveSavedPlan,
   generateWeekFromFavorites,
+  availableBySlot,
   ensurePlanForWeek,
   purgeDerivedDataForConditionsChange,
 } from '../planBuilder.js';
@@ -252,8 +253,8 @@ describe('active-saved-plan pointer: set/clear lifecycle', () => {
     saveCurrentPlan('My Week');
     expect(getActiveSavedPlan()).not.toBeNull();
 
-    const favorite = { id: 5, name: 'Oatmeal Bowl', image: null, group: null, fineGroup: null, tier: 'Top', numericId: 1, kind: 'recipe' };
-    const result = await generateWeekFromFavorites({ conditions: [777] }, [favorite]);
+    const candidate = { id: 5, title: 'Oatmeal Bowl', photo: null, tier: 'Top', numericId: 1, mealType: 'breakfast', alsoFits: [] };
+    const result = await generateWeekFromFavorites({ conditions: [777] }, availableBySlot([candidate]));
 
     expect(result.ok).toBe(true);
     expect(getActiveSavedPlan()).toBeNull();

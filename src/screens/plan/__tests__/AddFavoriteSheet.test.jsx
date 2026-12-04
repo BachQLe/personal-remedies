@@ -26,19 +26,16 @@ afterEach(() => {
 });
 
 describe('AddFavoriteSheet with nothing to add (8.1)', () => {
-  it('keeps the message and links straight to that meal\'s recipes when it has no favorites', () => {
+  it('says nothing is available and links to My Preferences when the meal has no recipes', () => {
     mount({ slot: { key: 'beverages', label: 'Beverages', recipeMealType: 'beverage' }, hasAny: false });
-    expect(document.body.textContent).toContain('You have no Beverages favorites yet.');
-    expect(link().getAttribute('href')).toBe('/app/recipes?meal=Beverage');
+    expect(document.body.textContent).toContain('No Beverages recipes available.');
+    expect(link().getAttribute('href')).toBe('/app/favorites');
+    expect(link().textContent).toBe('Go to My Preferences');
   });
 
-  it('handles a slot fed by several meal types', () => {
-    mount({ slot: { key: 'snacks', label: 'Snacks & Desserts', recipeMealType: ['snack', 'dessert'] }, hasAny: false });
-    expect(link().getAttribute('href')).toBe('/app/recipes?meal=Snack');
-  });
-
-  it('links to My Favorites when the meal has favorites, all already in the day', () => {
+  it('says they are all in the day when the meal has recipes already in the day', () => {
     mount({ slot: { key: 'lunch', label: 'Lunch', recipeMealType: 'lunch' }, hasAny: true });
+    expect(document.body.textContent).toContain('All available Lunch recipes are already in this day.');
     expect(link().getAttribute('href')).toBe('/app/favorites');
   });
 });

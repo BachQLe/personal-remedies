@@ -54,10 +54,10 @@ describe('HomeScreen meal-plan module', () => {
     expect(module().getAttribute('href')).toBe('/app/profile');
   });
 
-  it('points to My Favorites when there is a profile but no plan', async () => {
+  it('points to My Preferences when there is a profile but no plan', async () => {
     storage.set('profile', { conditions: [203] });
     await mount();
-    expect(module().textContent).toBe('Pick your favorites to build your week');
+    expect(module().textContent).toBe('Set your preferences to build your week');
     expect(module().getAttribute('href')).toBe('/app/favorites');
   });
 

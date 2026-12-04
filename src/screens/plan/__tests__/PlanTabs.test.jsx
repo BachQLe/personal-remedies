@@ -41,12 +41,12 @@ afterEach(() => {
 const labels = () => [...container.querySelectorAll('button')].map((b) => b.textContent);
 
 describe('PlanTabs', () => {
-  it('puts My Meal Plan first, then My Favorites', () => {
-    expect(labels()).toEqual(['My Meal Plan', 'My Favorites']);
+  it('puts My Meal Plan first, then My Preferences', () => {
+    expect(labels()).toEqual(['My Meal Plan', 'My Preferences']);
   });
 
-  it('replaces the history entry, so back from My Favorites does not return to the plan', () => {
-    act(() => [...container.querySelectorAll('button')].find((b) => b.textContent === 'My Favorites').click());
+  it('replaces the history entry, so back from My Preferences does not return to the plan', () => {
+    act(() => [...container.querySelectorAll('button')].find((b) => b.textContent === 'My Preferences').click());
     expect(labels()).toEqual(['back']);
     act(() => container.querySelector('button').click());
     expect(labels()).toEqual(['back']);

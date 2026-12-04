@@ -1,25 +1,22 @@
 /**
- * FavoritesScreen - /app/favorites, the second Plan tab (PlanTabs, same header as the plan): the user's favorite
- * recipes (grouped by recency or meal type), plus their saved days and saved
- * weeks. Saved days / weeks open a read-only peek; loading happens on the plan.
- * Bookmarking a recipe anywhere in the app adds it here.
+ * FavoritesScreen - /app/favorites, the second Plan tab ("My Preferences", same header as the plan).
+ * The Choose recipes screen: every candidate recipe is in the meal plan unless the user X-es it out
+ * here (the only place to do it), grouped by meal, with the blocked ones restorable below. Also the
+ * user's saved days and saved weeks; those open a read-only peek, loading happens on the plan.
  */
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { ease, dur, staggerDelay } from '../../lib/motion.js';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { X, RotateCcw, ChevronDown } from 'lucide-react';
 import PageHeader from '../../components/shared/PageHeader.jsx';
-import EmptyState from '../../components/shared/EmptyState.jsx';
+import DataState from '../../components/shared/DataState.jsx';
 import FoodImageCard from '../../components/shared/FoodImageCard.jsx';
-import SaveButton from '../../components/shared/SaveButton.jsx';
 import FoodDetailCard from '../../components/FoodDetailCard.jsx';
 import { useSnackbar } from '../../context/SnackbarContext.jsx';
-import { favoritesBySlot, deleteSavedDay, restoreSavedDay, deleteSavedPlan, restoreSavedPlan, restoreActiveSavedPlan } from '../../api/api.js';
-import { getIngredientImage } from '../../api/ingredientImages.js';
-import { getOverlayImageFile, servingSizeLine } from '../../api/localTables.js';
+import { useAsyncData } from '../../hooks/useAsyncData.js';
+import { staggerDelay } from '../../lib/motion.js';
+import { getProfile, getFavoriteCandidates, availableBySlot, deleteSavedDay, restoreSavedDay, deleteSavedPlan, restoreSavedPlan, restoreActiveSavedPlan } from '../../api/api.js';
 import { PLAN_SLOTS } from '../../api/config.js';
-import { getLibrary, subscribeLibrary } from '../../state/library.js';
+import { getBlocked, subscribeBlocked, blockRecipe, unblockRecipe } from '../../state/blocked.js';
 import { COPY } from '../plan/plannerCopy.js';
 import PlanTabs from '../plan/PlanTabs.jsx';
 import SavedList from './SavedList.jsx';
@@ -28,45 +25,85 @@ import { useSavedLists } from './useSavedLists.js';
 import { useRecipeDetail } from './useRecipeDetail.js';
 
 const LABEL = 'eyebrow';
+const calmSpring = { type: 'spring', stiffness: 120, damping: 22, mass: 1 };
 
-function FavoriteGrid({ items, onSelect, onBlocked }) {
+// Lunch and dinner share one candidate pool (adapter.js), so they show once, as "Lunch & Dinner".
+const GROUPS = PLAN_SLOTS.filter((slot) => slot.key !== 'dinner').map((slot) =>
+  slot.key === 'lunch' ? { ...slot, label: COPY.lunchDinner } : slot
+);
+
+/** A 2-col grid of recipe cards, each with one round overlay button (`action`): X to block, undo-arrow to restore. */
+function RecipeGrid({ items, onSelect, Icon, label, onAction }) {
   return (
     <div className="flex flex-wrap gap-3">
-      {items.map((item, i) => (
-        <motion.div
-          key={item.id}
-          className="w-[calc(50%-0.375rem)] min-w-[min(9rem,100%)]"
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: dur.base, ease: ease.out, delay: staggerDelay(i) }}
-        >
-          <FoodImageCard
-            id={item.id}
-            image={item.image || getIngredientImage(item.name, item.group, getOverlayImageFile(item.id))}
-            numericId={item.numericId}
-            title={item.name}
-            subtitle={item.kind === 'recipe' ? item.tier ?? undefined : servingSizeLine(item.id) ?? item.tier ?? undefined}
-            aspectRatio="4/5"
-            onClick={() => onSelect(item)}
-            saveAction={<SaveButton item={item} onBlocked={onBlocked} />}
-            saveActionPosition="top"
-            className="w-full"
-          />
-        </motion.div>
-      ))}
+      <AnimatePresence mode="popLayout">
+        {items.map((item, i) => (
+          <motion.div
+            key={item.id}
+            className="w-[calc(50%-0.375rem)] min-w-[min(9rem,100%)]"
+            layout
+            initial={{ opacity: 0, scale: 0.92 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.88 }}
+            // Cards behind a removed one slide into place one after another.
+            transition={{ ...calmSpring, layout: { ...calmSpring, delay: staggerDelay(i) } }}
+          >
+            <FoodImageCard
+              id={item.id}
+              image={item.image}
+              numericId={item.numericId}
+              title={item.name}
+              subtitle={item.sourceName}
+              aspectRatio="4/5"
+              onClick={() => onSelect(item)}
+              action={() => (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) => { e.stopPropagation(); onAction(item); }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onAction(item);
+                    }
+                  }}
+                  aria-label={label(item.name)}
+                  className="tap-target flex h-8 w-8 cursor-pointer items-center justify-center rounded-full
+                    bg-white/90 shadow-sm transition duration-fast hover:bg-white hover:shadow-md active:scale-95"
+                >
+                  <Icon size={16} className="text-char-500" aria-hidden="true" />
+                </span>
+              )}
+              className="w-full"
+            />
+          </motion.div>
+        ))}
+      </AnimatePresence>
     </div>
   );
 }
 
 export default function FavoritesScreen() {
   const { show } = useSnackbar();
-  const [library, setLibrary] = useState(getLibrary);
-  const [group, setGroup] = useState('recent');
+  const [blocked, setBlocked] = useState(getBlocked);
+  const [showBlocked, setShowBlocked] = useState(false);
   const [peek, setPeek] = useState(null); // { kind: 'day' | 'week', id }
   const { days, weeks, active } = useSavedLists();
   const { detail, open: openRecipe, close: closeRecipe } = useRecipeDetail();
 
-  useEffect(() => subscribeLibrary(setLibrary), []);
+  useEffect(() => subscribeBlocked(setBlocked), []);
+
+  const fetcher = useCallback(async () => getFavoriteCandidates(await getProfile()), []);
+  const { status, data, retry } = useAsyncData(fetcher, [], { isEmpty: (d) => !d?.recipes?.length });
+  // Candidates minus the blocked ones; re-derived on every block/unblock (the store is read inside).
+  const bySlot = availableBySlot(data?.recipes);
+
+  // X-ing a recipe blocks it everywhere; Undo restores it.
+  const handleBlock = (slotKey) => (item) => {
+    blockRecipe(item, slotKey);
+    show(COPY.removedFromPlans(item.name), { actionLabel: 'Undo', onAction: () => unblockRecipe(item.id) });
+  };
 
   const peekEntry = peek ? (peek.kind === 'day' ? days : weeks).find((e) => e.id === peek.id) : null;
 
@@ -90,17 +127,7 @@ export default function FavoritesScreen() {
     });
   };
 
-  const browse = (
-    <Link
-      to="/app/recipes"
-      className="btn btn-primary active:scale-[0.99]"
-    >
-      {COPY.browseRecipes}
-      <ArrowRight size={16} aria-hidden="true" />
-    </Link>
-  );
-
-  const bySlot = group === 'meal' ? favoritesBySlot(library) : null;
+  const blockedIn = (key) => blocked.filter((item) => (item.slotKey === 'dinner' ? 'lunch' : item.slotKey) === key);
 
   return (
     <div className="bg-forest-300 flex flex-col min-h-screen -mb-28">
@@ -109,54 +136,48 @@ export default function FavoritesScreen() {
       <div className="paper-panel mt-4 flex flex-col gap-8">
         <PlanTabs value="/app/favorites" />
         <section aria-labelledby="fav-recipes" className="flex flex-col gap-4">
-          {library.length > 0 && (
-            <Link
-              to="/app/recipes"
-              className="btn btn-primary w-full active:scale-[0.99]"
-            >
-              {COPY.chooseMoreRecipes}
-              <ArrowRight size={16} aria-hidden="true" />
-            </Link>
-          )}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="fav-recipes" className={LABEL}>{COPY.sectionRecipes}</h2>
-            {library.length > 0 && (
-              <div className="relative max-w-full">
-                <label htmlFor="fav-group" className="sr-only">{COPY.groupLabel}</label>
-                <select
-                  id="fav-group"
-                  value={group}
-                  onChange={(e) => setGroup(e.target.value)}
-                  className="min-h-[44px] max-w-full appearance-none rounded-md border border-blue-950/15 bg-white pl-4 pr-9 font-sans
-                    text-sm font-semibold text-blue-950"
-                >
-                  <option value="recent">{COPY.groupRecent}</option>
-                  <option value="meal">{COPY.groupMeal}</option>
-                </select>
-                <ChevronDown
-                  size={16}
-                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-blue-950/60"
-                  aria-hidden="true"
-                />
-              </div>
-            )}
-          </div>
+          <h2 id="fav-recipes" className={LABEL}>{COPY.sectionRecipes}</h2>
+          <p className="font-sans text-sm text-char-500">{COPY.chooseInstruction}</p>
 
-          {library.length === 0 ? (
-            <EmptyState icon="bookmark" title={COPY.emptyTitle} body={COPY.emptyBody} action={browse} />
-          ) : (
-            bySlot ? (
-              <div className="flex flex-col gap-6">
-                {PLAN_SLOTS.filter((slot) => bySlot[slot.key].length > 0).map((slot) => (
-                  <div key={slot.key} className="flex flex-col gap-3">
-                    <h3 className={LABEL}>{slot.label}</h3>
-                    <FavoriteGrid items={bySlot[slot.key]} onSelect={openRecipe} onBlocked={show} />
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <FavoriteGrid items={[...library].reverse()} onSelect={openRecipe} onBlocked={show} />
-            )
+          <DataState
+            status={status}
+            onRetry={retry}
+            emptyTitle={COPY.emptyTitle}
+            emptyBody={data?.unscorableReason || COPY.emptyBody}
+            screenName="recipes"
+          >
+            <div className="flex flex-col gap-6">
+              {GROUPS.filter((group) => bySlot[group.key].length > 0).map((group) => (
+                <div key={group.key} className="flex flex-col gap-3">
+                  <h3 className={LABEL}>{group.label}</h3>
+                  <RecipeGrid items={bySlot[group.key]} onSelect={openRecipe} Icon={X} label={COPY.removeFromPlans} onAction={handleBlock(group.key)} />
+                </div>
+              ))}
+            </div>
+          </DataState>
+
+          {blocked.length > 0 && (
+            <div className="flex flex-col gap-4">
+              <button
+                type="button"
+                onClick={() => setShowBlocked((open) => !open)}
+                aria-expanded={showBlocked}
+                className="btn btn-secondary w-full active:scale-[0.99]"
+              >
+                {(showBlocked ? COPY.hideBlocked : COPY.showBlocked)(blocked.length)}
+                <ChevronDown size={16} className={showBlocked ? 'rotate-180' : ''} aria-hidden="true" />
+              </button>
+              {showBlocked && (
+                <div className="flex flex-col gap-6">
+                  {GROUPS.filter((group) => blockedIn(group.key).length > 0).map((group) => (
+                    <div key={group.key} className="flex flex-col gap-3">
+                      <h3 className={LABEL}>{group.label}</h3>
+                      <RecipeGrid items={blockedIn(group.key)} onSelect={openRecipe} Icon={RotateCcw} label={COPY.unblockLabel} onAction={(item) => unblockRecipe(item.id)} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </section>
 

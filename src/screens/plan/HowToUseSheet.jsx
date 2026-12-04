@@ -1,4 +1,4 @@
-import { Plus, X, CalendarPlus, CalendarDays, CalendarRange, Bookmark, Printer } from 'lucide-react';
+import { Plus, X, CalendarPlus, CalendarDays, CalendarRange, SlidersHorizontal, Printer } from 'lucide-react';
 import BottomSheet from '../../components/shared/BottomSheet.jsx';
 import { HELP_ITEMS, SHEET_Z } from './plannerCopy.js';
 
@@ -13,7 +13,7 @@ const ICONS = {
   day: CalendarDays,
   week: CalendarRange,
   new: CalendarPlus,
-  favorites: Bookmark,
+  favorites: SlidersHorizontal,
   print: Printer,
 };
 

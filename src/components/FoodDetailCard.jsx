@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { X, Bookmark, ExternalLink } from 'lucide-react';
+import { X, ExternalLink } from 'lucide-react';
 import ConditionTag from './shared/ConditionTag.jsx';
 import Icon, { BackArrow } from './shared/Icon.jsx';
 import Skeleton from './shared/Skeleton.jsx';
@@ -9,10 +9,8 @@ import StudyReferences from './shared/StudyReferences.jsx';
 import EmptyState from './shared/EmptyState.jsx';
 import { SlowLoadingNote } from './shared/DataState.jsx';
 import { getServingSize, getRecipeFlaggedItems } from '../api/localTables.js';
-import { getLibrary, addToLibrary, removeFromLibrary } from '../state/library.js';
 import { getFoodFacts, assessFood, getFoodIdByName, getGroupLabel } from '../api/api.js';
 import { storage } from '../api/storage.js';
-import { getSaveBlockReason, SAVE_BLOCK_MESSAGES } from '../utils/saveGate.js';
 import {
   resolveIsRecipe,
   resolveRecipeLinkTarget,
@@ -24,7 +22,6 @@ import {
 import { getNonFoodIcon } from '../api/ingredientImages.js';
 import { resolveCardIngredients } from '../api/ingredientDerivation.js';
 import IngredientSwaps from './shared/IngredientSwaps.jsx';
-import Snackbar from './shared/Snackbar.jsx';
 import { openUrl } from '../api/browser.js';
 import { formatCalories } from '../api/calorieNeeds.js';
 import NutrientContent from './NutrientContent.jsx';
@@ -165,7 +162,6 @@ function ConditionRow({ conditionAssessment, showReferences = true }) {
 export default function FoodDetailCard({ item: itemProp, open, onClose, listType }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [saved, setSaved] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [dragY, setDragY] = useState(0);
 
@@ -233,37 +229,8 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
   const [dragging, setDragging] = useState(false);
   const dragOriginY = useRef(0);
 
-  const [snackbar, setSnackbar] = useState(null);
-  const snackbarIdRef = useRef(0);
-  const undoFnRef = useRef(null);
-  const showSnackbar = useCallback((message, canUndo = false, undoFn = null) => {
-    snackbarIdRef.current += 1;
-    undoFnRef.current = undoFn;
-    setSnackbar({ id: snackbarIdRef.current, message, canUndo });
-  }, []);
-  const handleSnackbarUndo = useCallback(() => {
-    undoFnRef.current?.();
-    setSnackbar(null);
-  }, []);
-
   const isRecipe = resolveIsRecipe(item);
-  // Hoisted so both the save gate below AND handleSave's addToLibrary
-  // payload use the exact same value — addToLibrary previously omitted
-  // `kind` entirely, so items saved from this card recomputed as
-  // 'ingredient' later (getSaveBlockReason short-circuits on a missing kind).
-  const kind = isRecipe ? 'recipe' : 'food';
   const combinedFoodId = item?.foodId ?? resolvedFoodId ?? null;
-
-  // Save-gate: translate this card's item shape (isRecipe + async assessment)
-  // into the { id, kind, tier, numericId } shape getSaveBlockReason expects.
-  // 'ingredient' needs no score, so it shows at once. The harmful/unscored
-  // checks need the assessment's tier/numericId, so while detailLoading is
-  // true they're withheld rather than shown then flipped off once the
-  // assessment resolves. Passing numericId (not just tier) makes this exact
-  // rather than relying on saveGate's tier-only fallback.
-  const gateItem = { id: combinedFoodId, kind, tier: assessment?.tier, numericId: assessment?.numericId };
-  const gateReason = getSaveBlockReason(gateItem);
-  const blockReason = detailLoading && gateReason !== 'ingredient' ? null : gateReason;
 
   // Lock body scroll while the card is open or animating closed — tied to
   // `mounted` rather than `open` so the background doesn't jump/scroll out
@@ -286,18 +253,6 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
     // `openDetails`: opened to read the references, or restored by Back.
     setFlipped(open && !!item?.openDetails);
     setDragY(0);
-  }
-
-  // Sync saved state with library whenever the effective (front-facing) food
-  // changes. Same render-time pattern as the reset above, keyed on the
-  // open/combinedFoodId pair the old effect depended on.
-  const savedSyncKey = open && combinedFoodId != null ? combinedFoodId : null;
-  const [lastSavedSyncKey, setLastSavedSyncKey] = useState(savedSyncKey);
-  if (savedSyncKey !== lastSavedSyncKey) {
-    setLastSavedSyncKey(savedSyncKey);
-    if (savedSyncKey != null) {
-      setSaved(getLibrary().some((f) => f.id === savedSyncKey));
-    }
   }
 
   // Self-load facts + assessment for the current item.
@@ -435,27 +390,6 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
     setDragY(0);
     onClose?.();
   }, [onClose]);
-
-  const handleSave = useCallback(() => {
-    if (combinedFoodId == null) return;
-    if (saved) {
-      removeFromLibrary(combinedFoodId);
-    } else {
-      addToLibrary({
-        id: combinedFoodId,
-        name: item?.name,
-        image: item?.image ?? facts?.photo,
-        // Enrichment from the loaded assessment — null (never fabricated)
-        // when the assessment hasn't loaded or the field is absent.
-        group: assessment?.food?.group ?? null,
-        fineGroup: assessment?.food?.fineGroup ?? null,
-        tier: assessment?.tier ?? null,
-        numericId: assessment?.numericId ?? null,
-        kind,
-      });
-    }
-    setSaved((s) => !s);
-  }, [saved, combinedFoodId, item, facts, assessment, kind]);
 
   const onHandleDown = (e) => {
     isDragging.current = true;
@@ -608,38 +542,6 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
             <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20">
               <div className="w-14 h-1.5 rounded-full bg-white/60" />
             </div>
-
-            {/* Save — top-left. Blocked (not-yet-saved, gated) items render a
-                slashed bookmark and toast the reason instead of saving —
-                see saveGate.js. Removal is always allowed regardless of
-                blockReason. */}
-            <button
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => {
-                if (!saved && blockReason) {
-                  showSnackbar(SAVE_BLOCK_MESSAGES[blockReason]);
-                  return;
-                }
-                handleSave();
-              }}
-              className={`absolute top-4 left-4 z-20 w-11 h-11 rounded-full flex items-center justify-center
-                shadow-md transition-all duration-fast backdrop-blur-sm
-                ${saved ? 'bg-white text-forest-700' : 'bg-white/90 text-char-500 hover:text-char-900'}`}
-              aria-label={saved ? 'Remove from My Favorites' : (blockReason ? SAVE_BLOCK_MESSAGES[blockReason] : 'Add to My Favorites')}
-            >
-              {!saved && blockReason ? (
-                <span className="relative inline-flex items-center justify-center" style={{ width: 20, height: 20 }}>
-                  <Bookmark size={20} aria-hidden="true" />
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-0 top-1/2 h-[1.5px] w-[141%] bg-current"
-                    style={{ transform: 'translateY(-50%) rotate(-45deg)', transformOrigin: 'center' }}
-                  />
-                </span>
-              ) : (
-                <Bookmark size={20} fill={saved ? 'currentColor' : 'none'} aria-hidden="true" />
-              )}
-            </button>
 
             {/* X close — top-right */}
             <button
@@ -1015,11 +917,6 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
 
         </div>
       </div>
-
-      {/* Mounted outside the (transformed) card wrapper — a `transform` on an
-          ancestor creates a new containing block for `fixed` descendants,
-          which would break Snackbar's viewport-anchored positioning. */}
-      <Snackbar snackbar={snackbar} onUndo={handleSnackbarUndo} onDismiss={() => setSnackbar(null)} />
     </div>
   );
 }

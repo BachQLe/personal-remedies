@@ -61,7 +61,7 @@ function TodayMeals({ profile }) {
   if (!hasProfile || !rows.length) {
     // ProfileBuilder only runs inside onboarding; an onboarded user's health profile is edited on Profile.
     const [to, text] = hasProfile
-      ? ['/app/favorites', 'Pick your favorites to build your week']
+      ? ['/app/favorites', 'Set your preferences to build your week']
       : ['/app/profile', 'Create your health profile to get meal suggestions'];
     return (
       <Link to={to} className={CARD}>
