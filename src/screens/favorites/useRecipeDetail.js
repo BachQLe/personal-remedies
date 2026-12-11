@@ -17,7 +17,7 @@ export function useRecipeDetail(conditions = NO_CONDITIONS) {
   const open = useCallback((item) => {
     const token = ++latest.current;
     if (item.kind !== 'recipe') {
-      setDetail({ foodId: item.id, name: item.name, image: item.image });
+      setDetail({ foodId: item.id, name: item.name, image: item.image, nutritionPerServing: item.nutritionPerServing ?? null });
       return;
     }
     const seed = {

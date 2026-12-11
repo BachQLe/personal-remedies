@@ -30,7 +30,9 @@ import NewPlanSheet from './NewPlanSheet.jsx';
 import NameSheet from './NameSheet.jsx';
 import LoadSavedSheet from './LoadSavedSheet.jsx';
 import AddFavoriteSheet from './AddFavoriteSheet.jsx';
-import { COPY } from './plannerCopy.js';
+import AddItemsSheet from '../favorites/AddItemsSheet.jsx';
+import { subscribeAdded } from '../../state/added.js';
+import { COPY, SHEET_Z } from './plannerCopy.js';
 import { nextSevenDays, todayKey } from './planDates.js';
 import {
   getProfile,
@@ -77,6 +79,11 @@ const ICON_BTN =
   'tap-target inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/40 hover:bg-white/60 ' +
   'text-blue-950/70 shadow-sm transition duration-fast active:scale-95';
 
+// Lunch and dinner share one candidate pool, so the day shows them as one "Lunch & Dinner" meal.
+const SECTIONS = PLAN_SLOTS.filter((slot) => slot.key !== 'dinner').map((slot) =>
+  slot.key === 'lunch' ? { ...slot, label: COPY.lunchDinner, keys: ['lunch', 'dinner'] } : { ...slot, keys: [slot.key] }
+);
+
 /**
  * The plan-day calorie total (sits in the day action card): sourced numbers
  * only, hidden when no item has one, and says how many items it leaves out.
@@ -91,6 +98,12 @@ function CalorieLine({ slots }) {
       {uncounted > 0 && <p className="font-sans text-xs text-blue-950/60">{COPY.caloriesMissing(uncounted)}</p>}
     </div>
   );
+}
+
+/** One section's cards: its slots' items together, a recipe held by two slots once. */
+function sectionItems(daySlots, keys) {
+  const seen = new Set();
+  return keys.flatMap((key) => daySlots[key] ?? []).filter((i) => !seen.has(i.id) && seen.add(i.id));
 }
 
 export default function MealQueueScreen() {
@@ -118,6 +131,9 @@ export default function MealQueueScreen() {
   const [loadDayOpen, setLoadDayOpen] = useState(false);
   const [loadWeekOpen, setLoadWeekOpen] = useState(false);
   const [addSlotKey, setAddSlotKey] = useState(null);
+  const [seeMoreSlot, setSeeMoreSlot] = useState(null); // the meal whose See more (Suggest browser) sheet is open
+  const [, setAddedTick] = useState(0); // availableBySlot reads the added store; re-render when it changes
+  useEffect(() => subscribeAdded(() => setAddedTick((n) => n + 1)), []);
   const [suggestionsSlot, setSuggestionsSlot] = useState(null);
 
   const days = nextSevenDays();
@@ -203,9 +219,11 @@ export default function MealQueueScreen() {
   // Remove a card from its meal, with Undo restoring it at the same index.
   const handleRemove = useCallback((slotKey, item) => {
     const dateKey = activeDay;
+    // A "Lunch & Dinner" card may live in either slot; remove it from the one that holds it.
+    if (slotKey === 'lunch' && !(plan?.days?.[dateKey]?.slots?.lunch ?? []).some((i) => i.id === item.id)) slotKey = 'dinner';
     const idx = removeFromSlot(dateKey, slotKey, item.id);
     showSnackbar(COPY.removed, true, () => insertIntoSlot(dateKey, slotKey, item, idx));
-  }, [showSnackbar, activeDay]);
+  }, [showSnackbar, activeDay, plan]);
 
   // The + tile: add one of the available recipes to the open meal.
   const handleAddFavorite = useCallback((item) => {
@@ -570,11 +588,11 @@ export default function MealQueueScreen() {
                 onDragEnd={(_e, info) => handleSwipeDay(info.offset.x)}
                 className="flex flex-col gap-8"
               >
-                {PLAN_SLOTS.map((slot) => (
+                {SECTIONS.map((slot) => (
                   <SlotSection
                     key={slot.key}
                     slot={slot}
-                    items={daySlots[slot.key] ?? []}
+                    items={sectionItems(daySlots, slot.keys)}
                     onSelect={openRecipe}
                     onRemove={handleRemove}
                     onAdd={setAddSlotKey}
@@ -622,7 +640,19 @@ export default function MealQueueScreen() {
             options={addPool.filter((item) => !idsInDay.has(item.id))}
             hasAny={addPool.length > 0}
             onAdd={handleAddFavorite}
+            onSeeMore={() => { setSeeMoreSlot(addSlot); setAddSlotKey(null); }}
             onClose={() => setAddSlotKey(null)}
+          />
+        )}
+
+        {seeMoreSlot && (
+          <AddItemsSheet
+            slot={seeMoreSlot}
+            profile={profile}
+            takenIds={new Set((pool?.[seeMoreSlot.key] ?? []).filter((i) => !i.added).map((i) => i.id))}
+            zClass={SHEET_Z}
+            // Back to the add sheet, now with whatever was just added.
+            onClose={() => { setAddSlotKey(seeMoreSlot.key); setSeeMoreSlot(null); }}
           />
         )}
 

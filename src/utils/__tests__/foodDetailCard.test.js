@@ -232,3 +232,17 @@ describe('groupConditionsByVerdict unscorable rows', () => {
     expect(out).toEqual({ helps: ['Aging'], neutral: [], avoid: [] });
   });
 });
+
+import { nutritionRows as _nutritionRows } from '../foodDetailCard.js';
+describe('nutritionRows', () => {
+  it('lists only the sourced fields, calories formatted', () => {
+    expect(_nutritionRows({ calories: 1214, protein: 12.34 })).toEqual([
+      { key: 'calories', label: 'Calories', value: '1,214' },
+      { key: 'protein', label: 'Protein', value: '12.3 g' },
+    ]);
+  });
+  it('is empty when nothing is sourced', () => {
+    expect(_nutritionRows(null)).toEqual([]);
+    expect(_nutritionRows({})).toEqual([]);
+  });
+});

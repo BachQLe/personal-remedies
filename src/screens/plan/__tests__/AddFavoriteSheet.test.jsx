@@ -39,3 +39,13 @@ describe('AddFavoriteSheet with nothing to add (8.1)', () => {
     expect(link().getAttribute('href')).toBe('/app/favorites');
   });
 });
+
+describe('AddFavoriteSheet See more', () => {
+  it('is always there and opens the Suggest browser', () => {
+    const onSeeMore = vi.fn();
+    mount({ slot: { key: 'lunch', label: 'Lunch & Dinner' }, options: [{ id: 1, name: 'Soup' }], hasAny: true, onSeeMore });
+    const btn = [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === 'See more');
+    act(() => btn.click());
+    expect(onSeeMore).toHaveBeenCalledTimes(1);
+  });
+});

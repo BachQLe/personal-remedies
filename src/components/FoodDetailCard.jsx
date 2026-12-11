@@ -25,6 +25,8 @@ import IngredientSwaps from './shared/IngredientSwaps.jsx';
 import { openUrl } from '../api/browser.js';
 import { formatCalories } from '../api/calorieNeeds.js';
 import NutrientContent from './NutrientContent.jsx';
+import NutritionFacts from './NutritionFacts.jsx';
+import { mpRecipe } from '../api/favoriteCandidates.js';
 import { isContentNutrient } from '../api/contentTable.js';
 
 const DISMISS_THRESHOLD = 100;
@@ -418,14 +420,19 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
   if (!mounted || !item) return null;
 
   const servingSize = getServingSize(combinedFoodId);
-  const calories = isRecipe ? formatCalories(item?.nutritionPerServing?.calories) : null;
+  const calories = formatCalories(item?.nutritionPerServing?.calories);
   // Sunny's R items are prepared foods: recipes to the app, but with no recipe page.
-  const hasRecipePage = isRecipe && !getRecipeFlaggedItems().some((flagged) => flagged.foodItemID === combinedFoodId);
+  // An MP-Recipes row with no URL is a prepared food (soup, falafel), not a recipe: no page to open.
+  const hasRecipePage = isRecipe
+    && !getRecipeFlaggedItems().some((flagged) => flagged.foodItemID === combinedFoodId)
+    && !(mpRecipe(combinedFoodId) && !mpRecipe(combinedFoodId).url);
   const dismissProgress = Math.min(1, dragY / DISMISS_THRESHOLD);
   const cardOpacity = 1 - dismissProgress * 0.4;
   const backdropOpacity = 1 - dismissProgress * 0.6;
 
   const perCondition = assessment?.perCondition || [];
+  const showNutrientContent = SHOW_NUTRIENT_CONTENT && !isRecipe && combinedFoodId != null
+    && (isContentNutrient(combinedFoodId) || !nonFoodIcon);
 
   // Description: foods use the dictionary long description (junk-filtered
   // with a minimum-length check), recipes show none on the front; the back shows one credit line: source plus
@@ -751,8 +758,10 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
                   )}
                 </div>
 
-                {SHOW_NUTRIENT_CONTENT && !isRecipe && combinedFoodId != null
-                  && (isContentNutrient(combinedFoodId) || !nonFoodIcon) && (
+                {/* Nutrition facts on every card: sourced per-serving numbers when we have them. */}
+                <NutritionFacts per={item?.nutritionPerServing} servingSize={servingSize} showEmpty={!showNutrientContent} />
+
+                {showNutrientContent && (
                   <NutrientContent key={combinedFoodId} foodId={combinedFoodId} onOpenFood={openFoodCard} />
                 )}
 

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Plus, ChevronRight } from 'lucide-react';
 import BottomSheet from '../../components/shared/BottomSheet.jsx';
 import { getIngredientImage } from '../../api/ingredientImages.js';
 import { getOverlayImageFile } from '../../api/localTables.js';
@@ -16,9 +16,10 @@ import { COPY, SHEET_Z } from './plannerCopy.js';
  * @param {Array<Object>} props.options - available recipes for this meal not yet in the day
  * @param {boolean} props.hasAny - whether the meal has any available recipes at all
  * @param {(item: Object) => void} props.onAdd
+ * @param {() => void} props.onSeeMore - opens the Suggest food-group browser to add more options
  * @param {() => void} props.onClose
  */
-export default function AddFavoriteSheet({ slot, options, hasAny, onAdd, onClose }) {
+export default function AddFavoriteSheet({ slot, options, hasAny, onAdd, onSeeMore, onClose }) {
   return (
     <BottomSheet open onClose={onClose} title={COPY.addTitle(slot.label)} zClass={SHEET_Z}>
       {options.length > 0 ? (
@@ -60,6 +61,16 @@ export default function AddFavoriteSheet({ slot, options, hasAny, onAdd, onClose
           </Link>
         </div>
       )}
+      {/* Few options left is exactly when you need more: the Suggest browser, always reachable. */}
+      <button
+        type="button"
+        onClick={onSeeMore}
+        className="tap-target mt-3 inline-flex items-center gap-0.5 font-sans text-sm font-semibold text-blue-950/70
+          transition-colors duration-fast hover:text-blue-950"
+      >
+        {COPY.seeMore}
+        <ChevronRight size={16} aria-hidden="true" />
+      </button>
     </BottomSheet>
   );
 }

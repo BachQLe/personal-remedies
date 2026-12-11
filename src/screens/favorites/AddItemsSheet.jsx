@@ -18,7 +18,7 @@ const FAR = []; // stable deps
 const RECIPES = { code: 'l', label: COPY.addFoodRecipes }; // the recipe fine group (adapter RECIPE_FINE_GROUP), first in the list
 const loadGroups = async () => [RECIPES, ...(await getFineFoodGroups())];
 
-export default function AddItemsSheet({ slot, profile, takenIds, onClose }) {
+export default function AddItemsSheet({ slot, profile, takenIds, zClass, onClose }) {
   const [group, setGroup] = useState(null); // { code, label }
   const [added, setAdded] = useState(getAdded);
   useEffect(() => subscribeAdded(setAdded), []);
@@ -38,7 +38,7 @@ export default function AddItemsSheet({ slot, profile, takenIds, onClose }) {
   const visible = (items.data || []).filter((i) => isIn(i.id) || !takenIds.has(i.id));
 
   return (
-    <BottomSheet open onClose={onClose} title={COPY.addFoodTitle(slot.label)}>
+    <BottomSheet open onClose={onClose} title={COPY.addFoodTitle(slot.label)} zClass={zClass}>
       {!group ? (
         <div className="flex flex-col gap-3">
           <p className="text-xs text-char-500">{COPY.addFoodIntro}</p>

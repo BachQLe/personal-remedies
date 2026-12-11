@@ -14,6 +14,15 @@
  */
 
 import { NOT_IN_FINE_GROUP_MENU } from '../api/config.js';
+import { formatCalories } from '../api/calorieNeeds.js';
+
+const NUTRITION_FIELDS = [
+  ['calories', 'Calories', ''],
+  ['protein', 'Protein', ' g'],
+  ['carbs', 'Carbohydrates', ' g'],
+  ['fat', 'Total fat', ' g'],
+];
+
 
 /**
  * Decide whether an `item` handed to FoodDetailCard is a recipe or a plain
@@ -235,3 +244,16 @@ export function mealTypeToRecipesHref(mealType) {
 }
 
 const RECIPE_MEAL_LABELS = ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Beverage'];
+
+/**
+ * Sourced per-serving numbers only (a recipe's own panel or Mory's MP database), never estimated.
+ * @param {{calories?:number, protein?:number, carbs?:number, fat?:number}|null|undefined} per
+ * @returns {Array<{key: string, label: string, value: string}>}
+ */
+export function nutritionRows(per) {
+  return NUTRITION_FIELDS.filter(([key]) => Number.isFinite(per?.[key])).map(([key, label, unit]) => ({
+    key,
+    label,
+    value: key === 'calories' ? formatCalories(per[key]) : `${Math.round(per[key] * 10) / 10}${unit}`,
+  }));
+}

@@ -1602,7 +1602,8 @@ async function getFavoriteCandidatesRaw(ids) {
   return built.map((recipe) => {
     const [first, ...rest] = slotsById.get(recipe.id).map((slot) => SLOT_MEAL_TYPE[slot]);
     const mp = mpRecipe(recipe.id);
-    const isRecipe = !!mp || dictionary.get(recipe.id)?.fineFoodGroup === RECIPE_FINE_GROUP;
+    // An MP-Recipes row with no URL (soups, falafel) is a prepared food, not a recipe.
+    const isRecipe = mp ? !!mp.url : dictionary.get(recipe.id)?.fineFoodGroup === RECIPE_FINE_GROUP;
     return {
       ...recipe,
       kind: isRecipe ? 'recipe' : 'food',
