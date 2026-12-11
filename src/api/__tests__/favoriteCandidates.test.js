@@ -10,6 +10,14 @@ describe('selectCandidates', () => {
     expect(out.map((r) => r.id)).toEqual([3, 5, 1]);
   });
 
+  it('source order beats rating: a worse row from source 1 stays ahead of a better row from source 2', async () => {
+    const ok = () => true;
+    const rules = [{ from: 'mp', ok }, { from: 'more', ok }];
+    const read = async (r) => (r.from === 'mp' ? [row(1, 3), row(2, 2)] : [row(3, 1), row(4, 4)]);
+    const out = await selectCandidates(rules, read, 10);
+    expect(out.map((r) => r.id)).toEqual([2, 1, 3, 4]);
+  });
+
   it('snack rule is helpful-only', async () => {
     const snack = SLOT_RULES.snacks.find((r) => r.from === 'more');
     const out = await selectCandidates([snack], async () => [row(1, 4), row(2, 2)], 10);

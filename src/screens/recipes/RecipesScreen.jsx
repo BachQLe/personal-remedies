@@ -219,6 +219,7 @@ export function RecipesBrowser() {
         name: recipe.title,
         image: recipe.photo,
         sourceName: recipe.sourceName ?? null,
+        chef: recipe.chef ?? null,
         conditions: recipe.matchedConditions ?? [],
         ingredients: recipe.ingredients,
         isRecipe: true,
@@ -242,6 +243,7 @@ export function RecipesBrowser() {
       name: recipe.title,
       image: recipe.photo,
       sourceName: recipe.sourceName ?? null,
+      chef: recipe.chef ?? null,
       matchedConditions: recipe.matchedConditions ?? [],
     };
     // Forward the real C1 overlay fields (when present upstream on the
@@ -257,6 +259,7 @@ export function RecipesBrowser() {
       name: card.name,
       image: card.image,
       sourceName: card.sourceName,
+      chef: card.chef,
       conditions: card.matchedConditions,
       ingredients: [],
       isRecipe: true,
@@ -282,7 +285,6 @@ export function RecipesBrowser() {
           onSelectCard={handleViewRecipe}
           onSeeMore={setBrowseSlot}
           showScrollbar
-          showSubtitle={false}
           showMealTag={false}
         />
       ) : (
@@ -298,7 +300,6 @@ export function RecipesBrowser() {
             onSelectCard={handleViewRecipe}
             onSeeMore={setBrowseSlot}
               showScrollbar
-            showSubtitle={false}
             showMealTag={false}
             />
         </DataState>

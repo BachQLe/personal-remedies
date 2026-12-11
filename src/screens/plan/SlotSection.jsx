@@ -2,7 +2,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Plus } from 'lucide-react';
 import FoodImageCard from '../../components/shared/FoodImageCard.jsx';
 import { getIngredientImage } from '../../api/ingredientImages.js';
-import { getOverlayImageFile, servingSizeLine } from '../../api/localTables.js';
+import { getOverlayImageFile } from '../../api/localTables.js';
 import { MEAL_TYPE_META } from '../../components/shared/mealTypeMeta.jsx';
 import { COPY } from './plannerCopy.js';
 
@@ -76,7 +76,6 @@ export default function SlotSection({
                   image={cardImage(item)}
                   numericId={item.numericId}
                   title={item.name}
-                  subtitle={item.kind === 'recipe' ? item.sourceName : servingSizeLine(item.id)}
                   aspectRatio="4/5"
                   onClick={() => onSelect(item)}
                   action={() => (

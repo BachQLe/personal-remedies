@@ -131,7 +131,12 @@
  *   `tier` and the FoodRating display; kept alongside `tier` because `tier`
  *   collapses 4 and "no data" to the same null.
  * @property {string} [photo] - Image URL
- * @property {string} [sourceName] - Attribution, e.g. "Food Network · Giada De Laurentiis"
+ * @property {string|null} [sourceName] - Where the item really comes from: "Food Network"
+ *   (FN token in Nutridigm notes, or a foodnetwork.com url), "MedlinePlus" (medlineplus.gov
+ *   url), else null. Never defaulted.
+ * @property {string|null} [chef] - Cook parsed from FN notes ("FN; Ina Garten;;" -> "Ina Garten"), else null
+ * @property {'food'|'recipe'} [kind] - getFavoriteCandidates only: 'recipe' for MP-Recipes or
+ *   fine group 'l' items, 'food' for plain ingredients
  * @property {string} [sourceUrl] - Link to the original recipe (MedlinePlus,
  *   etc.), from the C1 content overlay (src/data/recipeOverlay.json, joined
  *   in via `joinRecipeOverlay` in src/api/recipeIngestion.js). Recipe
@@ -277,8 +282,8 @@
  *   here; candidates are pre-filtered to numericId 1-4.
  * @property {number} numericId - Raw descriptionNumericID (1-4 only)
  * @property {'food'|'recipe'} kind
- * @property {string} [sourceName] - Attribution (e.g. "Food Network ·
- *   Giada De Laurentiis") — recipes only
+ * @property {string|null} [sourceName] - Attribution, e.g. "Food Network" or
+ *   "MedlinePlus"; null when the source is unknown (see Recipe.sourceName)
  * @property {string} [sourceUrl] - Link to the original recipe, from the C1
  *   content overlay — recipes only, present only with a real overlay match.
  * @property {string} [attribution] - Source attribution string from the C1

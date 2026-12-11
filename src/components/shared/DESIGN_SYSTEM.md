@@ -112,7 +112,6 @@ Or as a custom function:
   image={recipe.photo}
   badge={{label: 'Breakfast', variant: 'info'}}
   title={recipe.title}
-  subtitle={recipe.sourceName}
   action={<Calendar size={16} className="text-forest-700" />}
   actionOnClick={() => addToPlanner(recipe)}
   onClick={() => viewRecipe(recipe)}

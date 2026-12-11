@@ -52,14 +52,18 @@ export const mpRecipe = (fi) => mpDb.recipes[fi];
  * @param {Array<{from: string, meal?: string, ok: (n:number)=>boolean}>} rules
  * @param {(source: {from: string, meal?: string}) => Promise<Array<{id: number, numericId: number|null}>>} read
  * @param {number} [limit]
- * @returns {Promise<Array<{id: number, numericId: number}>>} accepted rows, best-rated first
+ * @returns {Promise<Array<{id: number, numericId: number}>>} accepted rows: source order first
+ *   (rule order wins, so recipes lead breakfast), best-rated first within each source
  */
 export async function selectCandidates(rules, read, limit = FAVORITES_LIMIT) {
   const picked = [];
+  const bySource = [];
   const seen = new Set();
   const seenUrl = new Set();
   for (const rule of rules) {
     if (picked.length >= limit) break;
+    const mine = [];
+    bySource.push(mine);
     for (const row of await read(rule)) {
       if (picked.length >= limit) break;
       const url = mpRecipe(row.id)?.url;
@@ -67,7 +71,8 @@ export async function selectCandidates(rules, read, limit = FAVORITES_LIMIT) {
       seen.add(row.id);
       if (url) seenUrl.add(url);
       picked.push(row);
+      mine.push(row);
     }
   }
-  return picked.sort((a, b) => a.numericId - b.numericId);
+  return bySource.flatMap((rows) => rows.sort((a, b) => a.numericId - b.numericId));
 }

@@ -22,6 +22,7 @@ vi.mock('framer-motion', () => {
   };
 });
 vi.mock('../../../components/FoodDetailCard.jsx', () => ({ default: () => null }));
+let EMPTY = false;
 const RECIPES = [
   { id: 9001, title: 'Oatmeal bowl', photo: 'x.jpg', mealType: 'breakfast', alsoFits: [], numericId: 2 },
   { id: 9002, title: 'Salmon roast', photo: 'x.jpg', mealType: 'lunch', alsoFits: ['dinner'], numericId: 2 },
@@ -29,12 +30,20 @@ const RECIPES = [
 vi.mock('../../../api/api.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getProfile: async () => ({ conditions: [203] }),
-  getFavoriteCandidates: async () => ({ recipes: RECIPES, unscorableReason: null }),
+  getFavoriteCandidates: async () => ({ recipes: EMPTY ? [] : RECIPES, unscorableReason: null }),
+  getFineFoodGroups: async () => [{ code: 'a1', label: 'Fruit', coarse: 'a' }],
+  getFineGroupSuggestions: async (_p, code) => ({
+    items: code === 'l' ? [{ id: 700, name: 'Lentil soup', image: 's.jpg', numericId: 2, group: 'l', fineGroup: 'l' }] : [
+      { id: 501, name: 'Blueberries', image: 'b.jpg', numericId: 1, group: 'a', fineGroup: 'a1' },
+      { id: 502, name: 'Lard', image: 'l.jpg', numericId: 6, group: 'a', fineGroup: 'a1' },
+    ],
+  }),
 }));
 const show = vi.fn();
 vi.mock('../../../context/SnackbarContext.jsx', () => ({ useSnackbar: () => ({ show }) }));
 
 import FavoritesScreen from '../FavoritesScreen.jsx';
+import { getAdded, removeAdded } from '../../../state/added.js';
 import { getBlocked, unblockRecipe, isBlocked } from '../../../state/blocked.js';
 import { storage } from '../../../api/storage.js';
 import { getSavedDays, getSavedPlans } from '../../../api/api.js';
@@ -58,6 +67,7 @@ const sheet = () => document.querySelector('[role="dialog"]');
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   show.mockClear();
+  EMPTY = false;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -66,6 +76,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   getBlocked().slice().forEach((i) => unblockRecipe(i.id));
+  getAdded().slice().forEach((i) => removeAdded(i.id));
   storage.remove('savedDays');
   storage.remove('savedPlans');
 });
@@ -79,10 +90,15 @@ describe('FavoritesScreen', () => {
     expect(byText('button', 'My Preferences')).toBeDefined();
   });
 
-  it('shows the instruction and groups candidates by meal, lunch and dinner once', async () => {
+  it('shows the instruction and one rail per meal, lunch and dinner once', async () => {
     await mount();
     expect(container.textContent).toContain('Eliminate any recipes you dislike and never want to see in your meal plan.');
-    expect([...container.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Breakfast', 'Lunch & Dinner']);
+    const heads = [...container.querySelectorAll('h3')].map((h) => h.textContent);
+    expect(heads).toContain('Breakfast');
+    expect(heads.filter((h) => h === 'Lunch & Dinner')).toHaveLength(1);
+    expect(heads).not.toContain('Dinner');
+    expect(container.textContent).not.toContain('Salmon roast, ');
+    expect(container.querySelectorAll('.snap-x')).toHaveLength(2); // only the two meals with cards get a rail
     expect(container.querySelector('select')).toBeNull();
     expect(container.querySelector('a[href="/app/recipes"]')).toBeNull();
   });
@@ -107,6 +123,38 @@ describe('FavoritesScreen', () => {
     await act(async () => { byText('button', 'Show blocked recipes (1)').click(); });
     await act(async () => { container.querySelector('[aria-label="Add Oatmeal bowl back to my meal plans"]').click(); });
     expect(isBlocked(9001)).toBe(false);
+  });
+
+  it('See more adds a helpful food (never an avoid one) to the category, X removes it', async () => {
+    await mount();
+    await act(async () => { container.querySelector('[aria-label="See more options for Breakfast"]').click(); });
+    await act(async () => { [...sheet().querySelectorAll('button')].find((b) => b.textContent.includes('Fruit')).click(); });
+    expect(sheet().textContent).toContain('Blueberries');
+    expect(sheet().textContent).not.toContain('Lard');
+    expect(sheet().textContent).toContain('Add Blueberries to Breakfast');
+    await act(async () => { [...sheet().querySelectorAll('button')].find((b) => b.textContent.includes('Blueberries')).click(); });
+    expect(getAdded().map((i) => [i.id, i.slotKey])).toEqual([[501, 'breakfast']]);
+    expect(sheet().textContent).toContain('Remove Blueberries from Breakfast');
+    await act(async () => { container.querySelector('[aria-label="Remove Blueberries from my added items"]').click(); });
+    expect(getAdded()).toHaveLength(0);
+  });
+
+  it('See more lists Recipes first and adds a recipe as kind recipe', async () => {
+    await mount();
+    await act(async () => { container.querySelector('[aria-label="See more options for Breakfast"]').click(); });
+    const rows = [...sheet().querySelectorAll('button')].filter((b) => b.querySelector('img'));
+    expect(rows[0].textContent).toContain('Recipes');
+    await act(async () => { rows[0].click(); });
+    await act(async () => { [...sheet().querySelectorAll('button')].find((b) => b.textContent.includes('Lentil soup')).click(); });
+    expect(getAdded().map((i) => [i.id, i.kind])).toEqual([[700, 'recipe']]);
+  });
+
+  it('with no candidates the headings and See more links still show, with the empty line', async () => {
+    EMPTY = true;
+    await mount();
+    expect(container.textContent).toContain('Set up your health profile');
+    expect(container.querySelector('[aria-label="See more options for Breakfast"]')).not.toBeNull();
+    expect([...container.querySelectorAll('h3')].map((h) => h.textContent)).toContain('Lunch & Dinner');
   });
 
   it('peeks at a saved day, then deletes it with Undo', async () => {

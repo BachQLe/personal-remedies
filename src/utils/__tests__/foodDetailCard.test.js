@@ -109,10 +109,10 @@ describe('resolveRecipeLinkTarget', () => {
     );
   });
 
-  it('defaults sourceName to "Food Network" in the search fallback when absent', () => {
+  it('drops the Food Network default in the search fallback when sourceName is absent', () => {
     const target = resolveRecipeLinkTarget({ name: 'Mystery Dish' });
     expect(target.url).toBe(
-      `https://www.google.com/search?q=${encodeURIComponent('Mystery Dish Food Network recipe')}`
+      `https://www.google.com/search?q=${encodeURIComponent('Mystery Dish recipe')}`
     );
   });
 

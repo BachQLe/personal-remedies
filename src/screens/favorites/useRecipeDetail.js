@@ -25,6 +25,7 @@ export function useRecipeDetail(conditions = NO_CONDITIONS) {
       name: item.name,
       image: item.image,
       sourceName: item.sourceName ?? null,
+      chef: item.chef ?? null,
       sourceUrl: item.sourceUrl ?? null,
       attribution: item.attribution ?? null,
       nutritionPerServing: item.nutritionPerServing ?? null,

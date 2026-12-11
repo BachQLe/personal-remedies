@@ -32,7 +32,6 @@ import { dragScrollProps } from './dragScroll.js';
  * @param {(slotKey: string) => void} [props.onSeeMore] - shows a "See more"
  *   link in a slot's header (only when its pool is non-empty) that opens a
  *   full browse view for that slot.
- * @param {boolean} [props.showSubtitle] - render the card's secondary line
  *   (source name / tier) under its title. On by default.
  * @param {boolean} [props.showMealTag] - render the card's corner meal-type
  *   chip. On by default.
@@ -42,7 +41,6 @@ export default function BestRecipesRails({
   onSelectCard,
   showScrollbar = false,
   onSeeMore,
-  showSubtitle = true,
   showMealTag = true,
 }) {
   return (
@@ -91,7 +89,6 @@ export default function BestRecipesRails({
                         mealTag={showMealTag ? displayTagForItem(item, slot.key) : undefined}
                         image={item.image}
                         title={item.name}
-                        subtitle={showSubtitle ? (item.sourceName || item.tier || undefined) : undefined}
                         numericId={item.numericId}
                         onClick={() => onSelectCard?.(item)}
                         className="w-full"

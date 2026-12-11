@@ -106,7 +106,6 @@ function CandidateCard({ candidate, onSelect, onAdd }) {
       image={cardImage(candidate)}
       numericId={candidate.numericId}
       title={candidate.name}
-      subtitle={candidate.kind === 'recipe' ? candidate.sourceName : undefined}
       aspectRatio="4/5"
       onClick={() => onSelect(candidate)}
       action={() => (
@@ -488,7 +487,6 @@ export default function SuggestionsSheet({
                               image={cardImage(substitute)}
                               numericId={substitute.numericId}
                               title={substitute.name}
-                              subtitle={substitute.kind === 'recipe' ? substitute.sourceName : undefined}
                               aspectRatio="4/5"
                               onClick={() => onSelect(substitute)}
                               action={() => (

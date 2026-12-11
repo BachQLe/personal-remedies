@@ -32,6 +32,7 @@ import { nextSevenDays } from '../screens/plan/planDates.js';
 import { clearSchedule, getSchedule } from '../state/schedule.js';
 import { storage } from './storage.js';
 import { isBlocked } from '../state/blocked.js';
+import { getAdded } from '../state/added.js';
 import { isFavoritesPrunePending } from './favoritesPrune.js';
 
 /**
@@ -180,9 +181,9 @@ export function toPlanItem(candidate) {
 
 /**
  * Bucket candidate recipes (`getFavoriteCandidates`) by the plan slots they fit,
- * minus anything the user blocked. A recipe lands in EVERY slot its `mealType` +
+ * minus anything the user blocked, plus anything they added (`state/added.js`). A recipe lands in EVERY slot its `mealType` +
  * `alsoFits` match (`PLAN_SLOTS`' `recipeMealType`); items get the card shape
- * (`name`/`image`/`kind: 'recipe'`). Pure apart from reading the blocked store.
+ * (`name`/`image`/`kind`, default 'recipe'). Pure apart from reading the blocked store.
  * @param {Array<Object>} recipes - Recipes from `getFavoriteCandidates`
  * @returns {Object<string, Array<Object>>} slotKey → items (all 5 keys)
  */
@@ -193,8 +194,20 @@ export function availableBySlot(recipes) {
     const types = [recipe.mealType, ...(recipe.alsoFits ?? [])];
     for (const slot of PLAN_SLOTS) {
       if ([slot.recipeMealType].flat().some((type) => types.includes(type))) {
-        buckets[slot.key].push({ ...recipe, name: recipe.title, image: recipe.photo, kind: 'recipe' });
+        buckets[slot.key].push({ ...recipe, name: recipe.title, image: recipe.photo, kind: recipe.kind ?? 'recipe' });
       }
+    }
+  }
+  // User-added items (See more on My Preferences), newest first at the FRONT of their slot so the rail's first
+  // cards show them; lunch adds also feed dinner (shared pool). Blocked wins, candidates win dupes. Generation
+  // samples at random, so order is cosmetic there.
+  for (const item of getAdded().slice().reverse()) {
+    if (isBlocked(item.id)) continue;
+    const keys = item.slotKey === 'lunch' ? ['lunch', 'dinner'] : [item.slotKey];
+    for (const key of keys) {
+      if (!buckets[key] || buckets[key].some((c) => c.id === item.id)) continue;
+      const firstCandidate = buckets[key].findIndex((c) => !c.added);
+      buckets[key].splice(firstCandidate === -1 ? buckets[key].length : firstCandidate, 0, { ...item, added: true });
     }
   }
   return buckets;

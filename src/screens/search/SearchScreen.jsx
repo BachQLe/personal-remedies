@@ -301,6 +301,7 @@ export default function SearchScreen({ active, onClose }) {
       name: recipe.title,
       image: recipe.photo,
       sourceName: recipe.sourceName ?? null,
+      chef: recipe.chef ?? null,
       matchedConditions: recipe.matchedConditions ?? [],
     };
     // Forward the real C1 overlay fields (when present upstream on the
@@ -316,6 +317,7 @@ export default function SearchScreen({ active, onClose }) {
       name: card.name,
       image: card.image,
       sourceName: card.sourceName,
+      chef: card.chef,
       conditions: card.matchedConditions,
       ingredients: [],
       isRecipe: true,
@@ -367,7 +369,6 @@ export default function SearchScreen({ active, onClose }) {
                 key={item.key}
                 kind="recipe"
                 title={item.recipe.title}
-                subtitle={item.recipe.sourceName}
                 onClick={() => openRecipe(item.recipe)}
               />
             )}

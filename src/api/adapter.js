@@ -642,41 +642,37 @@ export function dedupeNotes(notes) {
 }
 
 /**
- * Parse a recipe's `notes` field into a display sourceName.
+ * Parse Nutridigm `notes` into `{ sourceName, chef }`.
  *
- * Observed format: "FN; Giada De Laurentiis;; FN; Giada De Laurentiis;"
- * — semicolon-separated clauses, duplicated, sometimes with extra clauses
- * (e.g. "see also recipe for biscuit crust", "FN Kitchen"). We split on
- * ';', trim, drop empties, dedupe (via `dedupeNotes`), map the "FN"/"FN
- * Kitchen" network abbreviation to "Food Network", and join the network +
- * first chef name found as "Food Network · <chef>".
+ * Observed format: "FN; Giada De Laurentiis;; FN; Giada De Laurentiis;" (duplicated, sometimes
+ * with extra clauses like "see also recipe for biscuit crust" or "FN Kitchen"). Credit is only
+ * given when an "FN"/"FN Kitchen" token is actually present; empty or unrelated notes credit
+ * nobody. The first non-FN, non-"see also" clause is the chef.
  *
- * Examples:
- *   "FN; Giada De Laurentiis;; FN; Giada De Laurentiis;" → "Food Network · Giada De Laurentiis"
- *   "FN Kitchen;; FN Kitchen;"                            → "Food Network"
- *   "FN; Ina Garten;; see also recipe for biscuit crust"  → "Food Network · Ina Garten"
- *   "" / null / undefined                                 → "Food Network"
+ *   "FN; Giada De Laurentiis;; FN; ..." → { sourceName: 'Food Network', chef: 'Giada De Laurentiis' }
+ *   "FN Kitchen;; FN Kitchen;"          → { sourceName: 'Food Network', chef: null }
+ *   "" / null / "see also ..."          → { sourceName: null, chef: null }
  *
  * @param {string} [notes]
- * @returns {string}
+ * @returns {{ sourceName: string|null, chef: string|null }}
  */
 function parseSourceName(notes) {
-  if (!notes) return 'Food Network';
-
-  const deduped = dedupeNotes(notes);
-
-  let network = 'Food Network';
+  let fn = false;
   let chef = null;
-  for (const seg of deduped) {
+  for (const seg of notes ? dedupeNotes(notes) : []) {
     const lower = seg.toLowerCase();
-    if (lower === 'fn' || lower === 'fn kitchen') {
-      network = 'Food Network';
-    } else if (!chef && !lower.startsWith('see also')) {
-      chef = seg;
-    }
+    if (lower === 'fn' || lower === 'fn kitchen') fn = true;
+    else if (!chef && !lower.startsWith('see also')) chef = seg;
   }
+  return fn ? { sourceName: 'Food Network', chef } : { sourceName: null, chef: null };
+}
 
-  return chef ? `${network} · ${chef}` : network;
+/** Credit from a recipe URL's host; null for hosts we don't name. */
+function sourceNameFromUrl(url) {
+  const host = (() => { try { return new URL(url).hostname; } catch { return ''; } })();
+  if (/(^|\.)foodnetwork\.com$/.test(host)) return 'Food Network';
+  if (/(^|\.)medlineplus\.gov$/.test(host)) return 'MedlinePlus';
+  return null;
 }
 
 /**
@@ -1443,7 +1439,7 @@ async function buildRecipes(raw, conditionIds) {
       title,
       tier: numericIdToTier(item.descriptionNumericID),
       numericId: item.descriptionNumericID ?? null,
-      sourceName: parseSourceName(item.notes),
+      ...parseSourceName(item.notes),
       matchedConditions,
       photo: getIngredientImage(title, item.coarseFoodGroup, getOverlayImageFile(item.foodItemID)),
       mealType,
@@ -1606,8 +1602,12 @@ async function getFavoriteCandidatesRaw(ids) {
   return built.map((recipe) => {
     const [first, ...rest] = slotsById.get(recipe.id).map((slot) => SLOT_MEAL_TYPE[slot]);
     const mp = mpRecipe(recipe.id);
+    const isRecipe = !!mp || dictionary.get(recipe.id)?.fineFoodGroup === RECIPE_FINE_GROUP;
     return {
       ...recipe,
+      kind: isRecipe ? 'recipe' : 'food',
+      // A URL's host names the source; notes only credit Food Network when they say FN.
+      ...(mp?.url && { sourceName: sourceNameFromUrl(mp.url) ?? recipe.sourceName }),
       mealType: first,
       alsoFits: rest,
       mealTypeDefaulted: false,

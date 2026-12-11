@@ -29,7 +29,7 @@ import { storage } from '../api/storage.js';
  * @property {import('../api/types.js').TierOrPoor} [tier]
  * @property {number|null} [numericId] - Raw /goodfor descriptionNumericID (1-7), null if unknown
  * @property {'food'|'recipe'} kind
- * @property {string} [sourceName] - Attribution for recipes, e.g. "Food Network · ..."
+ * @property {string} [sourceName] - Attribution for recipes, e.g. "Food Network"
  * @property {boolean} cooked
  * @property {string|null} cookedAt - ISO timestamp, or null if not cooked
  * @property {string} fromSlot - originating slot key (e.g. 'breakfast'), '' if unknown
@@ -178,6 +178,7 @@ export function scheduleItem(dateKey, item, { cooked = false, fromSlot = '' } = 
     numericId: item.numericId ?? null,
     kind: item.kind,
     sourceName: item.sourceName,
+    chef: item.chef,
     cooked,
     cookedAt: cooked ? new Date().toISOString() : null,
     fromSlot,

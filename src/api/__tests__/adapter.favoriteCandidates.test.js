@@ -12,13 +12,13 @@ class NutridigmAuthError extends Error {}
 // Every MP-DB food is "loaded"; `rating(id)` picks its /goodfor numericId.
 const ALL_IDS = [...Object.keys(mpDb.recipes), ...Object.keys(mpDb.more)].map(Number);
 const ITEMS = [...new Set([...ALL_IDS, 6001, 6002])].map((foodItemID) => ({
-  foodItemID, displayAs: `Food ${foodItemID}`, description: `Food ${foodItemID}`, coarseFoodGroup: 'x', fineFoodGroup: 'l',
+  foodItemID, displayAs: `Food ${foodItemID}`, description: `Food ${foodItemID}`, coarseFoodGroup: 'x', fineFoodGroup: mpDb.more[foodItemID] ? 'x' : 'l',
 }));
 
-async function setup({ rating = () => 2, suggest = {} } = {}) {
+async function setup({ rating = () => 2, suggest = {}, notes = () => '' } = {}) {
   vi.doMock('../nutridigm.js', () => ({
     fetchSuggest: vi.fn(async (_c, group) => suggest[group] ?? []),
-    fetchGoodFor: vi.fn(async (id) => ({ value: 1, description: 'x', descriptionNumericID: rating(id), notes: '' })),
+    fetchGoodFor: vi.fn(async (id) => ({ value: 1, description: 'x', descriptionNumericID: rating(id), notes: notes(id) })),
     fetchTopDoOrDonts: vi.fn(), fetchDetailed: vi.fn(), fetchReferences: vi.fn(async () => []), NutridigmAuthError,
   }));
   vi.doMock('../localTables.js', () => ({
@@ -67,6 +67,20 @@ describe('getFavoriteCandidates', () => {
     expect(recipes.find((r) => r.id === 5035)).toMatchObject({
       numericId: 1, sourceUrl: mpDb.recipes[5035].url, nutritionPerServing: { calories: 446 },
     });
+  });
+
+  it('credits only the real source: ingredients get null, FN notes give Food Network + chef, urls name their host', async () => {
+    const moreId = Number(Object.keys(mpDb.more)[0]);
+    const mpId = Number(Object.keys(mpDb.recipes).find((id) => mpDb.recipes[id].url));
+    const { recipes } = await setup({ notes: (id) => (id === mpId ? 'FN; Ina Garten;;' : '') });
+    const more = recipes.find((r) => r.id === moreId);
+    expect(more).toMatchObject({ kind: 'food', sourceName: null, chef: null });
+    const mp = recipes.find((r) => r.id === mpId);
+    const host = new URL(mpDb.recipes[mpId].url).hostname;
+    expect(mp.kind).toBe('recipe');
+    expect(mp.chef).toBe('Ina Garten');
+    if (host.endsWith('medlineplus.gov')) expect(mp.sourceName).toBe('MedlinePlus');
+    if (host.endsWith('foodnetwork.com')) expect(mp.sourceName).toBe('Food Network');
   });
 
   it('never lists the same smoothie recipe twice within a meal (5023/5028/5030 share a URL)', async () => {

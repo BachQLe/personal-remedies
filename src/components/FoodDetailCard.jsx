@@ -428,9 +428,13 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
   const perCondition = assessment?.perCondition || [];
 
   // Description: foods use the dictionary long description (junk-filtered
-  // with a minimum-length check), recipes use sourceName.
+  // with a minimum-length check), recipes show none on the front; the back shows one credit line: source plus
+  // cook ("Food Network · Ina Garten"); nothing when neither exists. Old
+  // saved items may already carry the combined form in sourceName.
+  const credit = [item?.sourceName, item?.chef && !item?.sourceName?.includes(item.chef) ? item.chef : null]
+    .filter(Boolean).join(' · ');
   const description = isRecipe
-    ? (item?.sourceName || null)
+    ? null
     : (facts?.longDescription && facts.longDescription.length >= 8 ? facts.longDescription : null);
 
   // Non-food rendering rule (master plan 1.10, decision j): coarse group
@@ -582,9 +586,6 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
                 <p className="text-[0.875rem] text-white font-sans">Serving size: {servingSize}</p>
               )}
               {calories && <p className="text-[0.875rem] text-white font-sans">{calories} cal per serving</p>}
-              <p className="text-[0.875rem] text-white/60 font-sans">
-                Ask your doctor before changing your diet, especially if you take medication.
-              </p>
               {detailLoading && <SlowLoadingNote tone="dark" />}
 
               {/* Eyebrow + verdict-group condition chips — every entry in
@@ -608,8 +609,8 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
                 </div>
               )}
 
-              {/* Description — facts.longDescription for foods, sourceName for
-                  recipes. Always rendered (even when null) as a flex-1 area
+              {/* Description — facts.longDescription for foods, nothing for
+                  recipes (the credit line lives on the back). Always rendered (even when null) as a flex-1 area
                   so the CTA stays pinned to the bottom regardless of
                   description length. Clamped to 2 lines (shorter than
                   before) to leave room for the (now potentially
@@ -655,9 +656,9 @@ export default function FoodDetailCard({ item: itemProp, open, onClose, listType
                   <p className="text-xs text-char-500 font-sans mt-0.5">Serving size: {servingSize}</p>
                 )}
                 {isRecipe ? (
-                  item?.sourceName && (
+                  credit && (
                     <p className="text-xs text-char-500 font-sans mt-0.5">
-                      {item.sourceName}
+                      {credit}
                     </p>
                   )
                 ) : (

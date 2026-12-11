@@ -19,6 +19,7 @@ import ErrorBoundary, { RouteErrorBoundary } from "./components/shared/ErrorBoun
 import { SnackbarProvider } from "./context/SnackbarContext.jsx";
 // App screens
 import HomeScreen from "./screens/home/HomeScreen";
+import HomeV2Screen from "./screens/home/HomeV2Screen";
 import SearchScreen from "./screens/search/SearchScreen";
 import SuggestionsScreen from "./screens/suggestions/SuggestionsScreen";
 import GroupDetailScreen from "./screens/suggestions/GroupDetailScreen";
@@ -225,6 +226,7 @@ function App() {
             <Route path="/app/top" element={<Navigate to="/app/suggestions" replace />} />
             <Route element={<AppLayout />}>
               <Route path="/app/home" element={<HomeScreen />} />
+              <Route path="/app/home-v2" element={<HomeV2Screen />} />
               <Route path="/app/search" element={<SearchRouteScreen />} />
               <Route path="/app/suggestions" element={<SuggestionsScreen />} />
               <Route path="/app/suggestions/group/:groupId" element={<RequireEntitlement feature="food_group_detail"><GroupDetailScreen /></RequireEntitlement>} />

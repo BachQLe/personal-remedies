@@ -74,7 +74,7 @@ export function resolveRecipeLinkTarget(item) {
     const attribution = item.attribution || hostnameFromUrl(item.sourceUrl);
     return { url: item.sourceUrl, label: `View recipe at ${attribution}`, isSource: true };
   }
-  const query = `${item?.name ?? ''} ${item?.sourceName || 'Food Network'} recipe`.trim();
+  const query = `${item?.name ?? ''} ${item?.sourceName ?? ''} recipe`.replace(/\s+/g, ' ').trim();
   return {
     url: `https://www.google.com/search?q=${encodeURIComponent(query)}`,
     label: 'Open recipe',
